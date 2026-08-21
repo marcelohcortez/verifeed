@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1787221009873,
+      "tag": "0000_flawless_rafael_vega",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1787226892875,
+      "tag": "0001_odd_miracleman",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1787305402941,
+      "tag": "0002_sweet_wolf_cub",
+      "breakpoints": true
+    }
+  ]
+}

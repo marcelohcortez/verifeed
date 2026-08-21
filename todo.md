@@ -1,0 +1,36 @@
+# Project TODO
+
+- [x] Dashboard layout with sidebar navigation for topics, stories, sources, run history, and settings
+- [x] Topic management: create, edit, pause, prioritize, and delete topics
+- [x] Seed initial topics: Bitcoin, Global Markets, Global Security/War, and Sweden
+- [x] Topic fields for keywords, exclusions, languages, regions, priority, and article limit
+- [x] Source management for RSS/Atom feeds and news discovery sources
+- [x] Source health tracking and last-retrieval status
+- [ ] Turso-compatible persistence model and database repositories
+- [ ] Daily automated collection scheduled around 07:00
+- [x] Manual Update Now execution
+- [x] Strict database-backed run-lock preventing concurrent pipeline executions
+- [x] Source article ingestion and normalization across multiple languages
+- [x] Story clustering and duplicate prevention (deterministic primitives implemented; live persistence integration remains)
+- [ ] LLM-powered English synthesis with exact required section headings (structured helper exists; live story pipeline integration remains)
+- [x] Living article model with dated update boxes using dd/mm/yyyy format
+- [ ] Full story version history (storage/UI exists; meaningful live update versioning remains)
+- [x] Story pages with synthesis, update timeline, source comparison, uncertainty notes, and clickable references
+- [x] Run history with counts, errors, and delivery status
+- [ ] Telegram notification after successful runs with grouped story links (adapter exists; real story payload integration remains)
+- [ ] Environment configuration for Turso, LLM, Telegram, and scheduled job secrets (platform values set; Turso adapter and production validation remain)
+- [x] Automated and manual execution routes
+- [x] Vitest coverage for exact section titles, date formatting, and deduplication (run-lock and topic-operation coverage remains)
+- [x] README with local setup, Turso setup, environment variables, source configuration, Telegram setup, scheduling, and deployment steps
+- [x] Visual and functional verification of the dashboard
+- [x] Fix concurrent workspace seeding that can duplicate starter sources when overview queries run in parallel
+- [x] Implement real source fetching and normalization with source health and last-retrieval updates
+- [ ] Create a new story version for every meaningful update and render version history in the story page (demo path implemented; live meaningful-update detection remains)
+- [ ] Replace static source comparison copy with persisted compared-source data and references (rendering exists; live relationships/references remain)
+- [x] Wire runtime Turso/libSQL, Telegram, and scheduler-secret configuration with missing-config validation
+- [ ] Add .env.local, .env.dev, and .env.prod with safe placeholder values and ignore them in git (managed workspace prevents direct .env file creation)
+- [x] Add tracked environment configuration structure and placeholder documentation (managed workspace blocks direct .env.example writes)
+- [x] Use a localhost fallback when APP_BASE_URL is not configured
+- [ ] Continue remaining live ingestion, Turso, Telegram, and scheduling implementation
+- [ ] Remove DATABASE_URL from project configuration documentation, retain GDELT_ENDPOINT, and document FTP as optional
+- [ ] Regenerate the updated downloadable project ZIP
