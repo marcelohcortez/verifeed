@@ -19,13 +19,15 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { startLogin } from "@/const";
+import { trpc } from "@/lib/trpc";
 import { useIsMobile } from "@/hooks/useMobile";
 import { Activity, BookOpen, Database, LayoutDashboard, LogOut, PanelLeft, Rss, Settings2, Tags } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { DashboardLayoutSkeleton } from './DashboardLayoutSkeleton';
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
 
 const menuItems = [
   { icon: LayoutDashboard, label: "Overview", path: "/" },
@@ -40,6 +42,14 @@ const SIDEBAR_WIDTH_KEY = "sidebar-width";
 const DEFAULT_WIDTH = 280;
 const MIN_WIDTH = 200;
 const MAX_WIDTH = 480;
+
+function AdminLogin() {
+  const utils = trpc.useUtils();
+  const login = trpc.auth.login.useMutation({ onSuccess: () => utils.auth.me.invalidate() });
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  return <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4"><form onSubmit={event => { event.preventDefault(); login.mutate({ username, password }); }} className="w-full max-w-md space-y-6 rounded-3xl bg-white p-8 shadow-2xl"><div><div className="text-xs font-bold uppercase tracking-[0.25em] text-indigo-600">Signal Desk</div><h1 className="mt-3 font-serif text-4xl text-slate-950">Admin sign in</h1><p className="mt-2 text-sm leading-6 text-slate-500">Use the administrator account configured in Turso.</p></div><div className="space-y-2"><Label htmlFor="username">Username</Label><Input id="username" value={username} onChange={event => setUsername(event.target.value)} autoComplete="username" required /></div><div className="space-y-2"><Label htmlFor="password">Password</Label><Input id="password" type="password" value={password} onChange={event => setPassword(event.target.value)} autoComplete="current-password" required /></div>{login.error && <p className="text-sm text-red-600">Invalid username or password.</p>}<Button type="submit" disabled={login.isPending} className="w-full">{login.isPending ? "Signing in…" : "Sign in"}</Button></form></div>;
+}
 
 export default function DashboardLayout({
   children,
@@ -61,27 +71,7 @@ export default function DashboardLayout({
   }
 
   if (!user) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="flex flex-col items-center gap-8 p-8 max-w-md w-full">
-          <div className="flex flex-col items-center gap-6">
-            <h1 className="text-2xl font-semibold tracking-tight text-center">
-              Sign in to continue
-            </h1>
-            <p className="text-sm text-muted-foreground text-center max-w-sm">
-              Access to this dashboard requires authentication. Continue to launch the login flow.
-            </p>
-          </div>
-          <Button
-            onClick={() => startLogin()}
-            size="lg"
-            className="w-full shadow-lg hover:shadow-xl transition-all"
-          >
-            Sign in
-          </Button>
-        </div>
-      </div>
-    );
+    return <AdminLogin />;
   }
 
   return (

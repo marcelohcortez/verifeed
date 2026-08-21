@@ -1,0 +1,14 @@
+import { createClient } from '@libsql/client';
+import { randomBytes, scryptSync } from 'node:crypto';
+const password = (await new Response(process.stdin).text()).trim();
+const username = process.argv[2] || 'marcelohcortez';
+if (!password) throw new Error('Password must be provided through stdin');
+const url = process.env.TURSO_DATABASE_URL;
+const authToken = process.env.TURSO_AUTH_TOKEN;
+if (!url || !authToken) throw new Error('Turso variables are missing');
+const db = createClient({ url, authToken });
+const salt = randomBytes(16).toString('hex');
+const hash = `scrypt$${salt}$${scryptSync(password, salt, 64).toString('hex')}`;
+await db.execute(`CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, openId TEXT NOT NULL UNIQUE, username TEXT UNIQUE, passwordHash TEXT, name TEXT, email TEXT, loginMethod TEXT, role TEXT NOT NULL DEFAULT 'user', createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000), updatedAt INTEGER NOT NULL DEFAULT (unixepoch()*1000), lastSignedIn INTEGER NOT NULL DEFAULT (unixepoch()*1000))`);
+await db.execute({ sql: "INSERT INTO users(openId,username,passwordHash,name,loginMethod,role) VALUES(?,?,?,?,?,'admin') ON CONFLICT(username) DO UPDATE SET passwordHash=excluded.passwordHash,role='admin',loginMethod='password'", args: [`password:${username}`, username, hash, username, 'password'] });
+console.log(`Seeded admin ${username} in Turso`);

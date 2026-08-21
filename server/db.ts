@@ -1,248 +1,116 @@
-import { and, desc, eq, sql } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/mysql2";
-import {
-  DigestRun,
-  InsertUser,
-  digestRuns,
-  references,
-  sourceArticles,
-  storySources,
-  sources,
-  stories,
-  storyUpdates,
-  storyVersions,
-  topics,
-  users,
-} from "../drizzle/schema";
+import { createClient, type Client } from "@libsql/client";
 import { ENV } from "./_core/env";
 
-let _db: ReturnType<typeof drizzle> | null = null;
+export type Role = "user" | "admin";
+export type SourceType = "rss" | "atom" | "discovery" | "official" | "specialist" | "local";
+export type SourceStatus = "healthy" | "degraded" | "offline" | "untested";
+export type StoryStatus = "developing" | "active" | "stable" | "resolved" | "uncertain";
+export type RunType = "automatic" | "manual";
+export type RunStatus = "queued" | "running" | "completed" | "partial" | "failed";
+export type DeliveryStatus = "not_sent" | "sent" | "failed";
 
-export async function getDb() {
-  if (!_db && process.env.DATABASE_URL) {
-    try {
-      _db = drizzle(process.env.DATABASE_URL);
-    } catch (error) {
-      console.warn("[Database] Failed to connect:", error);
-      _db = null;
-    }
+export type User = { id: number; openId: string; username: string | null; passwordHash: string | null; name: string | null; email: string | null; loginMethod: string | null; role: Role; createdAt: Date; updatedAt: Date; lastSignedIn: Date };
+export type Topic = { id: number; name: string; slug: string; description: string; keywords: string; exclusions: string; languages: string; regions: string; priority: number; articleLimit: number; active: boolean; createdAt: Date; updatedAt: Date };
+export type Source = { id: number; name: string; url: string; type: SourceType; country: string | null; language: string; active: boolean; lastRetrievedAt: Date | null; status: SourceStatus; failureCount: number; createdAt: Date; updatedAt: Date };
+export type SourceArticle = { id: number; sourceId: number; title: string; canonicalUrl: string; urlHash: string; description: string | null; originalLanguage: string; publisher: string; publishedAt: Date | null; imageUrl: string | null; retrievedAt: Date };
+export type Story = { id: number; topicId: number; slug: string; title: string; status: StoryStatus; summary: string; sourceCount: number; importanceScore: number; lastUpdatedAt: Date; createdAt: Date };
+export type DigestRun = { id: number; slotKey: string; type: RunType; status: RunStatus; articleCount: number; storyCount: number; updatedStoryCount: number; errorCount: number; deliveryStatus: DeliveryStatus; errorMessage: string | null; startedAt: Date | null; finishedAt: Date | null; createdAt: Date };
+
+type Row = Record<string, unknown>;
+const date = (value: unknown) => value == null ? null : new Date(typeof value === "number" ? value : String(value));
+const num = (value: unknown) => Number(value ?? 0);
+const bool = (value: unknown) => Boolean(value);
+const user = (r: Row): User => ({ id: num(r.id), openId: String(r.openId), username: r.username == null ? null : String(r.username), passwordHash: r.passwordHash == null ? null : String(r.passwordHash), name: r.name == null ? null : String(r.name), email: r.email == null ? null : String(r.email), loginMethod: r.loginMethod == null ? null : String(r.loginMethod), role: String(r.role) as Role, createdAt: date(r.createdAt)!, updatedAt: date(r.updatedAt)!, lastSignedIn: date(r.lastSignedIn)! });
+const topic = (r: Row): Topic => ({ id: num(r.id), name: String(r.name), slug: String(r.slug), description: String(r.description), keywords: String(r.keywords), exclusions: String(r.exclusions), languages: String(r.languages), regions: String(r.regions), priority: num(r.priority), articleLimit: num(r.articleLimit), active: bool(r.active), createdAt: date(r.createdAt)!, updatedAt: date(r.updatedAt)! });
+const source = (r: Row): Source => ({ id: num(r.id), name: String(r.name), url: String(r.url), type: String(r.type) as SourceType, country: r.country == null ? null : String(r.country), language: String(r.language), active: bool(r.active), lastRetrievedAt: date(r.lastRetrievedAt), status: String(r.status) as SourceStatus, failureCount: num(r.failureCount), createdAt: date(r.createdAt)!, updatedAt: date(r.updatedAt)! });
+const story = (r: Row): Story => ({ id: num(r.id), topicId: num(r.topicId), slug: String(r.slug), title: String(r.title), status: String(r.status) as StoryStatus, summary: String(r.summary), sourceCount: num(r.sourceCount), importanceScore: num(r.importanceScore), lastUpdatedAt: date(r.lastUpdatedAt)!, createdAt: date(r.createdAt)! });
+const run = (r: Row): DigestRun => ({ id: num(r.id), slotKey: String(r.slotKey), type: String(r.type) as RunType, status: String(r.status) as RunStatus, articleCount: num(r.articleCount), storyCount: num(r.storyCount), updatedStoryCount: num(r.updatedStoryCount), errorCount: num(r.errorCount), deliveryStatus: String(r.deliveryStatus) as DeliveryStatus, errorMessage: r.errorMessage == null ? null : String(r.errorMessage), startedAt: date(r.startedAt), finishedAt: date(r.finishedAt), createdAt: date(r.createdAt)! });
+
+let client: Client | null = null;
+let initialized: Promise<void> | null = null;
+export function getDb() {
+  if (!client) {
+    const url = process.env.TURSO_DATABASE_URL;
+    const authToken = process.env.TURSO_AUTH_TOKEN;
+    if (!url || !authToken) return null;
+    client = createClient({ url, authToken });
   }
-  return _db;
+  return client;
 }
 
-export async function upsertUser(user: InsertUser): Promise<void> {
-  if (!user.openId) throw new Error("User openId is required for upsert");
-  const db = await getDb();
-  if (!db) return;
-  const values: InsertUser = { openId: user.openId };
-  const updateSet: Record<string, unknown> = {};
-  for (const field of ["name", "email", "loginMethod"] as const) {
-    if (user[field] !== undefined) {
-      values[field] = user[field] ?? null;
-      updateSet[field] = user[field] ?? null;
-    }
-  }
-  values.lastSignedIn = user.lastSignedIn ?? new Date();
-  updateSet.lastSignedIn = values.lastSignedIn;
-  if (user.role) {
-    values.role = user.role;
-    updateSet.role = user.role;
-  } else if (user.openId === ENV.ownerOpenId) {
-    values.role = "admin";
-    updateSet.role = "admin";
-  }
-  await db.insert(users).values(values).onDuplicateKeyUpdate({ set: updateSet });
-}
-
-export async function getUserByOpenId(openId: string) {
-  const db = await getDb();
-  if (!db) return undefined;
-  const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
-  return result[0];
+export async function ensureSchema() {
+  if (initialized) return initialized;
+  const db = getDb();
+  if (!db) throw new Error("Turso configuration is missing: TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are required");
+  initialized = (async () => {
+    const statements = [
+      `CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, openId TEXT NOT NULL UNIQUE, username TEXT UNIQUE, passwordHash TEXT, name TEXT, email TEXT, loginMethod TEXT, role TEXT NOT NULL DEFAULT 'user', createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000), updatedAt INTEGER NOT NULL DEFAULT (unixepoch()*1000), lastSignedIn INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
+      `CREATE TABLE IF NOT EXISTS topics (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, slug TEXT NOT NULL UNIQUE, description TEXT NOT NULL, keywords TEXT NOT NULL, exclusions TEXT NOT NULL, languages TEXT NOT NULL, regions TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 50, articleLimit INTEGER NOT NULL DEFAULT 8, active INTEGER NOT NULL DEFAULT 1, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000), updatedAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
+      `CREATE TABLE IF NOT EXISTS sources (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, url TEXT NOT NULL, type TEXT NOT NULL DEFAULT 'rss', country TEXT, language TEXT NOT NULL DEFAULT 'English', active INTEGER NOT NULL DEFAULT 1, lastRetrievedAt INTEGER, status TEXT NOT NULL DEFAULT 'untested', failureCount INTEGER NOT NULL DEFAULT 0, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000), updatedAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
+      `CREATE TABLE IF NOT EXISTS sourceArticles (id INTEGER PRIMARY KEY AUTOINCREMENT, sourceId INTEGER NOT NULL, title TEXT NOT NULL, canonicalUrl TEXT NOT NULL, urlHash TEXT NOT NULL UNIQUE, description TEXT, originalLanguage TEXT NOT NULL DEFAULT 'English', publisher TEXT NOT NULL, publishedAt INTEGER, imageUrl TEXT, retrievedAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
+      `CREATE TABLE IF NOT EXISTS stories (id INTEGER PRIMARY KEY AUTOINCREMENT, topicId INTEGER NOT NULL, slug TEXT NOT NULL UNIQUE, title TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'developing', summary TEXT NOT NULL, sourceCount INTEGER NOT NULL DEFAULT 1, importanceScore INTEGER NOT NULL DEFAULT 50, lastUpdatedAt INTEGER NOT NULL DEFAULT (unixepoch()*1000), createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
+      `CREATE TABLE IF NOT EXISTS storySources (id INTEGER PRIMARY KEY AUTOINCREMENT, storyId INTEGER NOT NULL, sourceArticleId INTEGER NOT NULL, relationship TEXT NOT NULL DEFAULT 'corroboration', createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000), UNIQUE(storyId, sourceArticleId))`,
+      `CREATE TABLE IF NOT EXISTS storyVersions (id INTEGER PRIMARY KEY AUTOINCREMENT, storyId INTEGER NOT NULL, versionNumber INTEGER NOT NULL, whatHappened TEXT NOT NULL, whatIsConfirmed TEXT NOT NULL, differentAccounts TEXT NOT NULL, context TEXT NOT NULL, whatRemainsUncertain TEXT NOT NULL, referencesText TEXT NOT NULL, generatedAt INTEGER NOT NULL DEFAULT (unixepoch()*1000), UNIQUE(storyId, versionNumber))`,
+      `CREATE TABLE IF NOT EXISTS storyUpdates (id INTEGER PRIMARY KEY AUTOINCREMENT, storyId INTEGER NOT NULL, updateDate INTEGER NOT NULL DEFAULT (unixepoch()*1000), content TEXT NOT NULL, sourceCount INTEGER NOT NULL DEFAULT 1, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
+      `CREATE TABLE IF NOT EXISTS references (id INTEGER PRIMARY KEY AUTOINCREMENT, storyId INTEGER NOT NULL, versionId INTEGER, sourceArticleId INTEGER, publisher TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, publishedAt INTEGER, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
+      `CREATE TABLE IF NOT EXISTS digestRuns (id INTEGER PRIMARY KEY AUTOINCREMENT, slotKey TEXT NOT NULL UNIQUE, type TEXT NOT NULL DEFAULT 'manual', status TEXT NOT NULL DEFAULT 'queued', articleCount INTEGER NOT NULL DEFAULT 0, storyCount INTEGER NOT NULL DEFAULT 0, updatedStoryCount INTEGER NOT NULL DEFAULT 0, errorCount INTEGER NOT NULL DEFAULT 0, deliveryStatus TEXT NOT NULL DEFAULT 'not_sent', errorMessage TEXT, startedAt INTEGER, finishedAt INTEGER, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
+      `CREATE INDEX IF NOT EXISTS idx_stories_updated ON stories(lastUpdatedAt DESC)`, `CREATE INDEX IF NOT EXISTS idx_articles_published ON sourceArticles(publishedAt DESC)`, `CREATE INDEX IF NOT EXISTS idx_runs_created ON digestRuns(createdAt DESC)`,
+    ];
+    await db.batch(statements.map(sql => ({ sql, args: [] })), "write");
+  })().catch(error => { initialized = null; throw error; });
+  return initialized;
 }
 
 const starterTopics = [
-  { name: "Bitcoin", slug: "bitcoin", description: "Bitcoin markets, regulation, adoption, network, and institutional developments.", keywords: "Bitcoin, BTC, crypto regulation, ETF, mining, blockchain", exclusions: "casino, meme coin", languages: "English, Swedish", regions: "Global", priority: 90 },
-  { name: "Global Markets", slug: "global-markets", description: "Equities, bonds, currencies, commodities, central banks, and macroeconomics.", keywords: "markets, stocks, bonds, inflation, interest rates, central bank, commodities", exclusions: "sports, entertainment", languages: "English, Swedish", regions: "Global", priority: 85 },
-  { name: "Global Security / War", slug: "global-security-war", description: "Conflicts, defense, cyber-security, sanctions, terrorism, and geopolitical escalation.", keywords: "war, conflict, security, defense, sanctions, cyber attack, NATO", exclusions: "video game, film", languages: "English, Swedish", regions: "Global", priority: 95 },
-  { name: "Sweden", slug: "sweden", description: "Current issues affecting Sweden, including politics, society, economy, crime, and energy.", keywords: "Sweden, Swedish government, Stockholm, Riksdag, Swedish economy, Swedish politics", exclusions: "travel deals, tourism ads", languages: "English, Swedish", regions: "Sweden", priority: 90 },
+  ["Bitcoin", "bitcoin", "Bitcoin markets, regulation, adoption, network, and institutional developments.", "Bitcoin, BTC, crypto regulation, ETF, mining, blockchain", "casino, meme coin", "English, Swedish", "Global", 90],
+  ["Global Markets", "global-markets", "Equities, bonds, currencies, commodities, central banks, and macroeconomics.", "markets, stocks, bonds, inflation, interest rates, central bank, commodities", "sports, entertainment", "English, Swedish", "Global", 85],
+  ["Global Security / War", "global-security-war", "Conflicts, defense, cyber-security, sanctions, terrorism, and geopolitical escalation.", "war, conflict, security, defense, sanctions, cyber attack, NATO", "video game, film", "English, Swedish", "Global", 95],
+  ["Sweden", "sweden", "Current issues affecting Sweden, including politics, society, economy, crime, and energy.", "Sweden, Swedish government, Stockholm, Riksdag, Swedish economy, Swedish politics", "travel deals, tourism ads", "English, Swedish", "Sweden", 90],
 ];
-
-const starterSources = [
-  { name: "Reuters World", url: "https://feeds.reuters.com/reuters/topNews", type: "rss" as const, country: "Global", language: "English" },
-  { name: "BBC World", url: "https://feeds.bbci.co.uk/news/world/rss.xml", type: "rss" as const, country: "United Kingdom", language: "English" },
-  { name: "The Local Sweden", url: "https://www.thelocal.se/feeds/rss.php", type: "local" as const, country: "Sweden", language: "English" },
-  { name: "SVT Nyheter", url: "https://www.svt.se/nyheter/rss.xml", type: "local" as const, country: "Sweden", language: "Swedish" },
-  { name: "GDELT Discovery", url: "https://api.gdeltproject.org/api/v2/doc/doc", type: "discovery" as const, country: "Global", language: "Multilingual" },
-];
-
+const starterSources = [["Reuters World", "https://feeds.reuters.com/reuters/topNews", "rss", "Global", "English"], ["BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml", "rss", "United Kingdom", "English"], ["The Local Sweden", "https://www.thelocal.se/feeds/rss.php", "local", "Sweden", "English"], ["SVT Nyheter", "https://www.svt.se/nyheter/rss.xml", "local", "Sweden", "Swedish"], ["GDELT Discovery", "https://api.gdeltproject.org/api/v2/doc/doc", "discovery", "Global", "Multilingual"]];
 let seedPromise: Promise<void> | null = null;
-
 export async function seedNewsWorkspace() {
   if (seedPromise) return seedPromise;
-  seedPromise = (async () => {
-    const db = await getDb();
-    if (!db) return;
-    const lockRow = await db.select({ id: digestRuns.id }).from(digestRuns).where(eq(digestRuns.slotKey, "__pipeline_lock__")).limit(1);
-    if (lockRow.length === 0) {
-      await db.insert(digestRuns).values({ slotKey: "__pipeline_lock__", type: "manual", status: "completed", deliveryStatus: "not_sent" });
-    }
-    const existingTopics = await db.select({ id: topics.id }).from(topics).limit(1);
-    if (existingTopics.length === 0) {
-      await db.insert(topics).values(starterTopics.map(topic => ({ ...topic, exclusions: topic.exclusions, active: true, articleLimit: 8 })));
-    }
-    const existingSources = await db.select({ id: sources.id }).from(sources).limit(1);
-    if (existingSources.length === 0) {
-      await db.insert(sources).values(starterSources.map(source => ({ ...source, active: true, status: "untested" as const, failureCount: 0 })));
-    }
-    const existingStories = await db.select({ id: stories.id }).from(stories).limit(1);
-    if (existingStories.length === 0) {
-      const seeded = await db.select().from(topics).orderBy(desc(topics.priority)).limit(4);
-      const now = new Date();
-      const examples = [
-        ["bitcoin", "Bitcoin market structure is entering a more institution-led phase", "Multiple market signals suggest that institutional flows and regulatory clarity are shaping Bitcoin’s next phase more than retail momentum alone."],
-        ["global-markets", "Markets are balancing softer inflation with slower growth", "Investors are weighing the prospect of lower inflation against signs that global growth is losing momentum."],
-        ["global-security-war", "Security planners are preparing for a more fragmented risk environment", "Recent developments point to a security environment shaped by conventional conflict, cyber operations, and uncertain deterrence."],
-        ["sweden", "Sweden’s policy debate is concentrating on security, energy, and household costs", "Swedish public debate is increasingly connecting security priorities with energy resilience and household affordability."],
-      ];
-      const topicBySlug = new Map(seeded.map(topic => [topic.slug, topic]));
-      for (const [slug, title, summary] of examples) {
-        const topic = topicBySlug.get(slug);
-        if (!topic) continue;
-        const [story] = await db.insert(stories).values({ topicId: topic.id, slug: `${slug}-briefing`, title, status: "active", summary, sourceCount: 3, importanceScore: topic.priority, lastUpdatedAt: now }).$returningId();
-        if (!story?.id) continue;
-        await db.insert(storyVersions).values({ storyId: story.id, versionNumber: 1, whatHappened: summary, whatIsConfirmed: "This is a structured placeholder story awaiting live source ingestion and verification.", differentAccounts: "The production pipeline will compare independent source framing here.", context: "The story page is ready to receive a full multilingual synthesis.", whatRemainsUncertain: "Live source verification has not yet been run for this sample story.", referencesText: "References will be attached automatically when the ingestion pipeline runs." });
-        await db.insert(storyUpdates).values({ storyId: story.id, content: "The workspace is initialized. The next scheduled or manual run will replace this sample with source-backed reporting.", sourceCount: 1 });
-      }
-    }
-  })();
-  try {
-    await seedPromise;
-  } finally {
-    seedPromise = null;
-  }
+  seedPromise = (async () => { const db = getDb(); if (!db) throw new Error("Database unavailable"); await ensureSchema();
+    const lock = await db.execute({ sql: "SELECT id FROM digestRuns WHERE slotKey = ? LIMIT 1", args: ["__pipeline_lock__"] });
+    if (!lock.rows.length) await db.execute({ sql: "INSERT INTO digestRuns(slotKey,type,status,deliveryStatus) VALUES(?,?,?,?)", args: ["__pipeline_lock__", "manual", "completed", "not_sent"] });
+    const topics = await db.execute("SELECT id FROM topics LIMIT 1"); if (!topics.rows.length) for (const t of starterTopics) await db.execute({ sql: "INSERT INTO topics(name,slug,description,keywords,exclusions,languages,regions,priority,articleLimit,active) VALUES(?,?,?,?,?,?,?,?,?,1)", args: [...t, 8] });
+    const sources = await db.execute("SELECT id FROM sources LIMIT 1"); if (!sources.rows.length) for (const s of starterSources) await db.execute({ sql: "INSERT INTO sources(name,url,type,country,language,active,status,failureCount) VALUES(?,?,?,?,?,1,'untested',0)", args: s });
+  })(); try { await seedPromise; } finally { seedPromise = null; }
 }
 
-export async function listTopics() {
-  const db = await getDb();
-  if (!db) return [];
-  await seedNewsWorkspace();
-  return db.select().from(topics).orderBy(desc(topics.priority), topics.name);
-}
+export async function upsertUser(input: Partial<User> & { openId: string; passwordHash?: string | null }) { const db = getDb(); if (!db) throw new Error("Database unavailable"); await ensureSchema(); await db.execute({ sql: `INSERT INTO users(openId,username,passwordHash,name,email,loginMethod,role) VALUES(?,?,?,?,?,?,?) ON CONFLICT(openId) DO UPDATE SET username=excluded.username,passwordHash=excluded.passwordHash,name=excluded.name,email=excluded.email,loginMethod=excluded.loginMethod,role=excluded.role,lastSignedIn=unixepoch()*1000`, args: [input.openId, input.username ?? null, input.passwordHash ?? null, input.name ?? null, input.email ?? null, input.loginMethod ?? "password", input.role ?? "user"] }); }
+export async function getUserByOpenId(openId: string) { const db = getDb(); if (!db) return undefined; await ensureSchema(); const r = await db.execute({ sql: "SELECT * FROM users WHERE openId=? LIMIT 1", args: [openId] }); return r.rows[0] ? user(r.rows[0] as Row) : undefined; }
+export async function getUserByUsername(username: string) { const db = getDb(); if (!db) return undefined; await ensureSchema(); const r = await db.execute({ sql: "SELECT * FROM users WHERE username=? LIMIT 1", args: [username] }); return r.rows[0] ? user(r.rows[0] as Row) : undefined; }
 
-export async function listSources() {
-  const db = await getDb();
-  if (!db) return [];
-  await seedNewsWorkspace();
-  return db.select().from(sources).orderBy(desc(sources.active), sources.name);
-}
+export async function listTopics() { const db = getDb(); if (!db) return []; await seedNewsWorkspace(); const r = await db.execute("SELECT * FROM topics ORDER BY priority DESC,name ASC"); return r.rows.map(x => topic(x as Row)); }
+export async function listSources() { const db = getDb(); if (!db) return []; await seedNewsWorkspace(); const r = await db.execute("SELECT * FROM sources ORDER BY active DESC,name ASC"); return r.rows.map(x => source(x as Row)); }
+export async function listStories() { const db = getDb(); if (!db) return []; await seedNewsWorkspace(); const r = await db.execute("SELECT * FROM stories ORDER BY lastUpdatedAt DESC"); return r.rows.map(x => story(x as Row)); }
+export async function listRuns() { const db = getDb(); if (!db) return []; await ensureSchema(); const r = await db.execute("SELECT * FROM digestRuns WHERE slotKey != '__pipeline_lock__' ORDER BY createdAt DESC LIMIT 20"); return r.rows.map(x => run(x as Row)); }
+export async function getRun(id: number) { const db = getDb(); if (!db) return null; await ensureSchema(); const r = await db.execute({ sql: "SELECT * FROM digestRuns WHERE id=?", args: [id] }); return r.rows[0] ? run(r.rows[0] as Row) : null; }
+export async function createTopic(input: Omit<Topic, "id"|"slug"|"createdAt"|"updatedAt"|"active">) { const db = getDb(); if (!db) throw new Error("Database unavailable"); await ensureSchema(); const slug = input.name.toLowerCase().trim().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"") || `topic-${Date.now()}`; const r = await db.execute({ sql: "INSERT INTO topics(name,slug,description,keywords,exclusions,languages,regions,priority,articleLimit,active) VALUES(?,?,?,?,?,?,?,?,?,1) RETURNING *", args: [input.name,slug,input.description,input.keywords,input.exclusions,input.languages,input.regions,input.priority,input.articleLimit] }); return r.rows[0] ? topic(r.rows[0] as Row) : null; }
+export async function updateTopic(id: number, input: Partial<Topic>) { const db = getDb(); if (!db) throw new Error("Database unavailable"); await ensureSchema(); const allowed = ["name","description","keywords","exclusions","languages","regions","priority","articleLimit","active"] as const; const fields = allowed.filter(k => input[k] !== undefined); if (fields.length) await db.execute({ sql: `UPDATE topics SET ${fields.map(k=>`${k}=?`).join(",")},updatedAt=unixepoch()*1000 WHERE id=?`, args: [...fields.map(k => input[k] as string | number | boolean | null), id] }); const r = await db.execute({ sql:"SELECT * FROM topics WHERE id=?",args:[id] }); return r.rows[0] ? topic(r.rows[0] as Row) : null; }
+export async function deleteTopic(id: number) { const db=getDb(); if(!db) throw new Error("Database unavailable"); await db.execute({sql:"DELETE FROM topics WHERE id=?",args:[id]}); return {success:true}; }
+export async function createSource(input: {name:string;url:string;type:SourceType;country:string;language:string}) { const db=getDb(); if(!db) throw new Error("Database unavailable"); await ensureSchema(); const r=await db.execute({sql:"INSERT INTO sources(name,url,type,country,language,active,status,failureCount) VALUES(?,?,?,?,?,1,'untested',0) RETURNING *",args:[input.name,input.url,input.type,input.country,input.language]}); return r.rows[0]?source(r.rows[0] as Row):null; }
+export async function updateSource(id:number,input:Partial<Source>) { const db=getDb(); if(!db) throw new Error("Database unavailable"); const allowed=["name","url","type","country","language","active","status"] as const; const fields=allowed.filter(k=>input[k]!==undefined); if(fields.length) await db.execute({sql:`UPDATE sources SET ${fields.map(k=>`${k}=?`).join(",")},updatedAt=unixepoch()*1000 WHERE id=?`,args:[...fields.map(k=>input[k] as string | number | boolean | null),id]}); const r=await db.execute({sql:"SELECT * FROM sources WHERE id=?",args:[id]}); return r.rows[0]?source(r.rows[0] as Row):null; }
 
-export async function listStories() {
-  const db = await getDb();
-  if (!db) return [];
-  await seedNewsWorkspace();
-  return db.select().from(stories).orderBy(desc(stories.lastUpdatedAt));
-}
+export async function insertSourceArticle(input: {sourceId:number;title:string;canonicalUrl:string;urlHash:string;description?:string|null;originalLanguage:string;publisher:string;publishedAt?:Date|null;imageUrl?:string|null}) { const db=getDb(); if(!db) throw new Error("Database unavailable"); await ensureSchema(); try { const r=await db.execute({sql:"INSERT INTO sourceArticles(sourceId,title,canonicalUrl,urlHash,description,originalLanguage,publisher,publishedAt,imageUrl) VALUES(?,?,?,?,?,?,?,?,?) RETURNING *",args:[input.sourceId,input.title,input.canonicalUrl,input.urlHash,input.description??null,input.originalLanguage,input.publisher,input.publishedAt?.getTime()??null,input.imageUrl??null]}); return r.rows[0] as Row; } catch { return null; } }
+export async function listSourceArticles(limit=200) { const db=getDb(); if(!db) return []; await ensureSchema(); const r=await db.execute({sql:"SELECT * FROM sourceArticles ORDER BY publishedAt DESC LIMIT ?",args:[limit]}); return r.rows as Row[]; }
+export async function setSourceHealth(id:number, ok:boolean, failureCount=0) { const db=getDb(); if(!db) return; await db.execute({sql:"UPDATE sources SET status=?,lastRetrievedAt=unixepoch()*1000,failureCount=?,updatedAt=unixepoch()*1000 WHERE id=?",args:[ok?"healthy":"degraded",failureCount,id]}); }
 
-export async function getStoryBySlug(slug: string) {
-  const db = await getDb();
-  if (!db) return null;
-  const story = (await db.select().from(stories).where(eq(stories.slug, slug)).limit(1))[0];
-  if (!story) return null;
-  const versions = await db.select().from(storyVersions).where(eq(storyVersions.storyId, story.id)).orderBy(desc(storyVersions.generatedAt));
-  const updates = await db.select().from(storyUpdates).where(eq(storyUpdates.storyId, story.id)).orderBy(desc(storyUpdates.updateDate));
-  const refs = await db.select().from(references).where(eq(references.storyId, story.id)).orderBy(desc(references.createdAt));
-  const sourceComparison = await db.select({ relationship: storySources.relationship, title: sourceArticles.title, publisher: sourceArticles.publisher, url: sourceArticles.canonicalUrl, publishedAt: sourceArticles.publishedAt }).from(storySources).innerJoin(sourceArticles, eq(storySources.sourceArticleId, sourceArticles.id)).where(eq(storySources.storyId, story.id));
-  return { story, versions, updates, references: refs, sourceComparison };
-}
+export async function acquireRunLock(type:RunType) { const db=getDb(); if(!db) throw new Error("Database unavailable"); await ensureSchema(); const lock=await db.execute({sql:"UPDATE digestRuns SET status='running',startedAt=unixepoch()*1000 WHERE slotKey='__pipeline_lock__' AND status NOT IN ('running','queued')",args:[]}); if(lock.rowsAffected!==1) { const active=await db.execute("SELECT id FROM digestRuns WHERE status IN ('queued','running') LIMIT 1"); return {acquired:false as const,runId:num((active.rows[0] as Row|undefined)?.id)}; } const slot=`${new Date().toISOString().slice(0,10)}-${type}-${Date.now()}`; try { const r=await db.execute({sql:"INSERT INTO digestRuns(slotKey,type,status,startedAt) VALUES(?,?,?,unixepoch()*1000) RETURNING id",args:[slot,type,"running"]}); return {acquired:true as const,runId:num((r.rows[0] as Row).id),slotKey:slot}; } catch(e) { await db.execute("UPDATE digestRuns SET status='completed' WHERE slotKey='__pipeline_lock__'"); throw e; } }
+export async function finishRun(runId:number, values:Partial<DigestRun>) { const db=getDb(); if(!db) return; const fields=["status","articleCount","storyCount","updatedStoryCount","errorCount","deliveryStatus","errorMessage"] as const; const set=fields.filter(k=>values[k]!==undefined); if(set.length) await db.execute({sql:`UPDATE digestRuns SET ${set.map(k=>`${k}=?`).join(",")},finishedAt=unixepoch()*1000 WHERE id=?`,args:[...set.map(k=>values[k] as string | number | null),runId]}); await db.execute("UPDATE digestRuns SET status='completed',finishedAt=unixepoch()*1000 WHERE slotKey='__pipeline_lock__'"); }
 
-export async function listRuns() {
-  const db = await getDb();
-  if (!db) return [];
-  return db.select().from(digestRuns).orderBy(desc(digestRuns.createdAt)).limit(20);
-}
+export async function getStoryBySlug(slug:string) { const db=getDb(); if(!db) return null; await seedNewsWorkspace(); const s=await db.execute({sql:"SELECT * FROM stories WHERE slug=?",args:[slug]}); if(!s.rows[0]) return null; const st=story(s.rows[0] as Row); const [v,u,refs,comp]=await Promise.all([db.execute({sql:"SELECT * FROM storyVersions WHERE storyId=? ORDER BY generatedAt DESC",args:[st.id]}),db.execute({sql:"SELECT * FROM storyUpdates WHERE storyId=? ORDER BY updateDate DESC",args:[st.id]}),db.execute({sql:"SELECT * FROM references WHERE storyId=? ORDER BY createdAt DESC",args:[st.id]}),db.execute({sql:"SELECT ss.relationship,sa.title,sa.publisher,sa.canonicalUrl as url,sa.publishedAt FROM storySources ss JOIN sourceArticles sa ON ss.sourceArticleId=sa.id WHERE ss.storyId=?",args:[st.id]})]); return {story:st,versions:v.rows.map(x=>{const r=x as Row;return{id:num(r.id),versionNumber:num(r.versionNumber),whatHappened:String(r.whatHappened??""),whatIsConfirmed:String(r.whatIsConfirmed??""),differentAccounts:String(r.differentAccounts??""),context:String(r.context??""),whatRemainsUncertain:String(r.whatRemainsUncertain??""),referencesText:String(r.referencesText??""),generatedAt:date(r.generatedAt)}}),updates:u.rows.map(x=>{const r=x as Row;return{id:num(r.id),updateDate:date(r.updateDate),content:String(r.content??""),sourceCount:num(r.sourceCount)}}),references:refs.rows.map(x=>{const r=x as Row;return{id:num(r.id),title:String(r.title??""),publisher:String(r.publisher??""),url:String(r.url??"")}}),sourceComparison:comp.rows.map(x=>{const r=x as Row;return{relationship:String(r.relationship??""),title:String(r.title??""),publisher:String(r.publisher??""),url:String(r.url??"")}})}; }
+export async function addDemoUpdate(){ const db=getDb(); if(!db) throw new Error("Database unavailable"); await ensureSchema(); const r=await db.execute("SELECT * FROM stories ORDER BY lastUpdatedAt DESC LIMIT 1"); if(!r.rows[0]) return null; const st=story(r.rows[0] as Row); const v=await db.execute({sql:"SELECT MAX(versionNumber) as versionNumber FROM storyVersions WHERE storyId=?",args:[st.id]}); const n=num((v.rows[0] as Row).versionNumber)+1; const content="A manual refresh is ready to compare new reporting against this canonical story."; await db.batch([{sql:"INSERT INTO storyUpdates(storyId,content,sourceCount) VALUES(?,?,?)",args:[st.id,content,2]},{sql:"INSERT INTO storyVersions(storyId,versionNumber,whatHappened,whatIsConfirmed,differentAccounts,context,whatRemainsUncertain,referencesText) VALUES(?,?,?,?,?,?,?,?)",args:[st.id,n,content,"The update was recorded by the application pipeline and is ready for live source verification.","Source comparison will be populated by live ingestion.",st.summary,"Live verification is pending.","References will be attached from persisted source articles."]},{sql:"UPDATE stories SET lastUpdatedAt=unixepoch()*1000,sourceCount=sourceCount+1 WHERE id=?",args:[st.id]}],"write"); return st.slug; }
 
-export async function createTopic(input: { name: string; description: string; keywords: string; exclusions: string; languages: string; regions: string; priority: number; articleLimit: number }) {
-  const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
-  const slug = input.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `topic-${Date.now()}`;
-  const [created] = await db.insert(topics).values({ ...input, slug, active: true }).$returningId();
-  return created;
-}
 
-export async function updateTopic(id: number, input: Partial<typeof topics.$inferInsert>) {
-  const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
-  await db.update(topics).set(input).where(eq(topics.id, id));
-  return (await db.select().from(topics).where(eq(topics.id, id)).limit(1))[0];
-}
-
-export async function deleteTopic(id: number) {
-  const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
-  await db.delete(topics).where(eq(topics.id, id));
-  return { success: true };
-}
-
-export async function createSource(input: { name: string; url: string; type: "rss" | "atom" | "discovery" | "official" | "specialist" | "local"; country: string; language: string }) {
-  const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
-  const [created] = await db.insert(sources).values({ ...input, active: true, status: "untested", failureCount: 0 }).$returningId();
-  return created;
-}
-
-export async function updateSource(id: number, input: Partial<typeof sources.$inferInsert>) {
-  const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
-  await db.update(sources).set(input).where(eq(sources.id, id));
-  return (await db.select().from(sources).where(eq(sources.id, id)).limit(1))[0];
-}
-
-export async function acquireRunLock(type: "automatic" | "manual") {
-  const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
-  const lockResult = await db.update(digestRuns)
-    .set({ status: "running", startedAt: new Date(), errorMessage: null })
-    .where(and(eq(digestRuns.slotKey, "__pipeline_lock__"), sql`status NOT IN ('running','queued')`));
-  if (lockResult[0]?.affectedRows !== 1) {
-    const active = await db.select({ id: digestRuns.id }).from(digestRuns).where(sql`status in ('queued','running')`).limit(1);
-    return { acquired: false as const, runId: active[0]?.id ?? 0 };
-  }
-  const slotKey = `${new Date().toISOString().slice(0, 10)}-${type}-${Date.now()}`;
-  try {
-    const [created] = await db.insert(digestRuns).values({ slotKey, type, status: "running", startedAt: new Date() }).$returningId();
-    return { acquired: true as const, runId: created.id, slotKey };
-  } catch (error) {
-    await db.update(digestRuns).set({ status: "completed", finishedAt: new Date() }).where(eq(digestRuns.slotKey, "__pipeline_lock__"));
-    throw error;
-  }
-}
-
-export async function finishRun(runId: number, values: Partial<typeof digestRuns.$inferInsert>) {
-  const db = await getDb();
-  if (!db) return;
-  await db.update(digestRuns).set({ ...values, finishedAt: new Date() }).where(eq(digestRuns.id, runId));
-  await db.update(digestRuns).set({ status: "completed", finishedAt: new Date() }).where(eq(digestRuns.slotKey, "__pipeline_lock__"));
-}
-
-export async function getRun(runId: number) {
-  const db = await getDb();
-  if (!db) return null;
-  return (await db.select().from(digestRuns).where(eq(digestRuns.id, runId)).limit(1))[0] ?? null;
-}
-
-export async function addDemoUpdate() {
-  const db = await getDb();
-  if (!db) throw new Error("Database unavailable");
-  const story = (await db.select().from(stories).orderBy(desc(stories.lastUpdatedAt)).limit(1))[0];
-  if (!story) return null;
-  const latestVersion = (await db.select({ versionNumber: storyVersions.versionNumber }).from(storyVersions).where(eq(storyVersions.storyId, story.id)).orderBy(desc(storyVersions.versionNumber)).limit(1))[0];
-  const versionNumber = (latestVersion?.versionNumber ?? 0) + 1;
-  const updateContent = "A manual refresh is ready to compare new reporting against this canonical story. The live ingestion adapter can now be connected through the scheduled endpoint.";
-  await db.insert(storyUpdates).values({ storyId: story.id, content: updateContent, sourceCount: 2 });
-  await db.insert(storyVersions).values({ storyId: story.id, versionNumber, whatHappened: updateContent, whatIsConfirmed: "The update was recorded by the application pipeline and is ready for live source verification.", differentAccounts: "Source comparison will be populated by the live ingestion and clustering adapters.", context: story.summary, whatRemainsUncertain: "The current update is a pipeline placeholder until live sources are enabled.", referencesText: "References will be attached from persisted source articles." });
-  await db.update(stories).set({ lastUpdatedAt: new Date(), sourceCount: story.sourceCount + 1 }).where(eq(stories.id, story.id));
-  return story.slug;
-}
-
-export type { DigestRun };
+export async function findStoryBySlug(slug: string) { const db=getDb(); if(!db) return null; const r=await db.execute({sql:"SELECT * FROM stories WHERE slug=? LIMIT 1",args:[slug]}); return r.rows[0] ? story(r.rows[0] as Row) : null; }
+export async function createStoryWithVersion(input:{topicId:number;slug:string;title:string;summary:string;sourceCount:number;whatHappened:string;whatIsConfirmed:string;differentAccounts:string;context:string;whatRemainsUncertain:string;referencesText:string}) { const db=getDb(); if(!db) throw new Error("Database unavailable"); await ensureSchema(); const r=await db.execute({sql:"INSERT INTO stories(topicId,slug,title,status,summary,sourceCount,importanceScore) VALUES(?,?,?,'active',?,?,50) RETURNING id",args:[input.topicId,input.slug,input.title,input.summary,input.sourceCount]}); const id=num((r.rows[0] as Row).id); await db.execute({sql:"INSERT INTO storyVersions(storyId,versionNumber,whatHappened,whatIsConfirmed,differentAccounts,context,whatRemainsUncertain,referencesText) VALUES(?,?,?,?,?,?,?,?)",args:[id,1,input.whatHappened,input.whatIsConfirmed,input.differentAccounts,input.context,input.whatRemainsUncertain,input.referencesText]}); return id; }
+export async function linkStorySource(input:{storyId:number;sourceArticleId:number;relationship:string;publisher:string;title:string;url:string;publishedAt:Date|null;versionId?:number}) { const db=getDb(); if(!db) throw new Error("Database unavailable"); await db.execute({sql:"INSERT OR IGNORE INTO storySources(storyId,sourceArticleId,relationship) VALUES(?,?,?)",args:[input.storyId,input.sourceArticleId,input.relationship]}); await db.execute({sql:"INSERT INTO references(storyId,versionId,sourceArticleId,publisher,title,url,publishedAt) VALUES(?,?,?,?,?,?,?)",args:[input.storyId,input.versionId??null,input.sourceArticleId,input.publisher,input.title,input.url,input.publishedAt?.getTime()??null]}); }
+export async function listStorySourceArticles() { const db=getDb(); if(!db) return []; await ensureSchema(); const r=await db.execute("SELECT sa.* FROM sourceArticles sa ORDER BY sa.publishedAt DESC LIMIT 200"); return r.rows as Row[]; }
+export async function getTopicIdBySlug(slug:string) { const db=getDb(); if(!db) return 1; const r=await db.execute({sql:"SELECT id FROM topics WHERE slug=? LIMIT 1",args:[slug]}); return r.rows[0] ? num((r.rows[0] as Row).id) : 1; }
+export async function getSourceFailureCount(id:number) { const db=getDb(); if(!db) return 0; const r=await db.execute({sql:"SELECT failureCount FROM sources WHERE id=?",args:[id]}); return num((r.rows[0] as Row|undefined)?.failureCount); }
+export async function markStoryUpdated(storyId:number,input:{content:string;summary:string;whatHappened:string;whatIsConfirmed:string;differentAccounts:string;context:string;whatRemainsUncertain:string;referencesText:string;sourceCount:number}) { const db=getDb(); if(!db) throw new Error("Database unavailable"); const v=await db.execute({sql:"SELECT COALESCE(MAX(versionNumber),0) as versionNumber FROM storyVersions WHERE storyId=?",args:[storyId]}); const n=num((v.rows[0] as Row).versionNumber)+1; await db.batch([{sql:"INSERT INTO storyUpdates(storyId,content,sourceCount) VALUES(?,?,?)",args:[storyId,input.content,input.sourceCount]},{sql:"INSERT INTO storyVersions(storyId,versionNumber,whatHappened,whatIsConfirmed,differentAccounts,context,whatRemainsUncertain,referencesText) VALUES(?,?,?,?,?,?,?,?)",args:[storyId,n,input.whatHappened,input.whatIsConfirmed,input.differentAccounts,input.context,input.whatRemainsUncertain,input.referencesText]},{sql:"UPDATE stories SET summary=?,sourceCount=?,lastUpdatedAt=unixepoch()*1000 WHERE id=?",args:[input.summary,input.sourceCount,storyId]}],"write"); return n; }
+export async function getAdminUser() { const db=getDb(); if(!db) throw new Error("Database unavailable"); await ensureSchema(); const r=await db.execute({sql:"SELECT * FROM users WHERE role='admin' AND passwordHash IS NOT NULL ORDER BY id LIMIT 1",args:[]}); return r.rows[0] ? user(r.rows[0] as Row) : null; }
+export async function seedAdminUser(username:string,passwordHash:string) { const db=getDb(); if(!db) throw new Error("Database unavailable"); await ensureSchema(); await db.execute({sql:"INSERT INTO users(openId,username,passwordHash,name,loginMethod,role) VALUES(?,?,?,?,?,'admin') ON CONFLICT(username) DO UPDATE SET passwordHash=excluded.passwordHash,role='admin',loginMethod='password'",args:[`password:${username}`,username,passwordHash,username,"password"]}); }

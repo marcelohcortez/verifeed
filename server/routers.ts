@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { systemRouter } from "./_core/systemRouter";
 import { publicProcedure, router } from "./_core/trpc";
+import { TRPCError } from "@trpc/server";
+import { createSessionToken, SESSION_COOKIE } from "./_core/context";
+import { getUserByUsername } from "./db";
+import { verifyPassword } from "./passwordAuth";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import {
@@ -34,9 +38,15 @@ export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => opts.ctx.user),
+    login: publicProcedure.input(z.object({ username: z.string().min(1).max(100), password: z.string().min(1).max(200) })).mutation(async ({ input, ctx }) => {
+      const account = await getUserByUsername(input.username);
+      if (!account?.passwordHash || account.role !== "admin" || !(await verifyPassword(input.password, account.passwordHash))) throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid username or password" });
+      const token = await createSessionToken(account.openId);
+      ctx.res.cookie(SESSION_COOKIE, token, { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: 30 * 24 * 60 * 60 * 1000 });
+      return { success: true, user: account } as const;
+    }),
     logout: publicProcedure.mutation(({ ctx }) => {
-      const cookieOptions = getSessionCookieOptions(ctx.req);
-      ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
+      ctx.res.clearCookie(SESSION_COOKIE, { httpOnly: true, secure: true, sameSite: "none", path: "/", maxAge: -1 });
       return { success: true } as const;
     }),
   }),

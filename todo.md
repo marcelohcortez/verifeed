@@ -32,5 +32,11 @@
 - [x] Add tracked environment configuration structure and placeholder documentation (managed workspace blocks direct .env.example writes)
 - [x] Use a localhost fallback when APP_BASE_URL is not configured
 - [ ] Continue remaining live ingestion, Turso, Telegram, and scheduling implementation
-- [ ] Remove DATABASE_URL from project configuration documentation, retain GDELT_ENDPOINT, and document FTP as optional
-- [ ] Regenerate the updated downloadable project ZIP
+- [ ] Complete coordinated MySQL-to-Turso/libSQL conversion across runtime adapter, schema bootstrap, repositories, migrations, and authentication
+- [ ] Seed and verify the personal login in Turso, then regenerate the corrected ZIP
+- [ ] Complete coordinated Turso/libSQL conversion across schema bootstrap, repositories, ingestion persistence, pipeline persistence, authentication, tests, and deployment documentation (implementation exists; real Turso verification remains)
+- [ ] Rebuild the application from a clean Turso-native foundation instead of incrementally refactoring the mixed MySQL scaffold
+- [ ] Rebuild runtime database access using Turso/libSQL only; remove MySQL/DATABASE_URL dependencies (repository migrated; legacy env/scaffold remnants remain)
+- [ ] Implement secure admin username/password authentication backed by Turso (code and hash verification implemented; Turso seed failed against placeholder endpoint)
+- [ ] Reconnect all news, story, run, scheduler, and dashboard workflows to the Turso repository layer (code rewired; end-to-end Turso verification remains)
+- [ ] Verify migrations, admin seed, tests, production build, README, and final ZIP (tests/build/README verified; admin seed blocked because configured endpoint is a placeholder)

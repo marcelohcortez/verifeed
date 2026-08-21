@@ -1,7 +1,2 @@
-/**
- * Unified type exports
- * Import shared types from this single entry point.
- */
-
-export type * from "../drizzle/schema";
+export type { User, Topic, Source, SourceArticle, Story, DigestRun, Role, SourceType, SourceStatus, StoryStatus, RunType, RunStatus, DeliveryStatus } from "../server/db";
 export * from "./_core/errors";
