@@ -1,42 +1,31 @@
 # Project TODO
 
+## Done
 - [x] Dashboard layout with sidebar navigation for topics, stories, sources, run history, and settings
 - [x] Topic management: create, edit, pause, prioritize, and delete topics
-- [x] Seed initial topics: Bitcoin, Global Markets, Global Security/War, and Sweden
-- [x] Topic fields for keywords, exclusions, languages, regions, priority, and article limit
-- [x] Source management for RSS/Atom feeds and news discovery sources
+- [x] Topics: Crypto, Global Markets, Global Security/War, Technology, Artificial Intelligence, Cybersecurity, Global, Europe, Brazil, Portugal, Sweden
+- [x] Source management for RSS/Atom feeds, a GDELT discovery source, and an HTML-scrape source (notrepost.com)
 - [x] Source health tracking and last-retrieval status
-- [ ] Turso-compatible persistence model and database repositories
-- [ ] Daily automated collection scheduled around 07:00
-- [x] Manual Update Now execution
+- [x] Turso-compatible persistence model and schema bootstrap
+- [x] Manual "Update now" execution, and a daily Vercel Cron trigger
 - [x] Strict database-backed run-lock preventing concurrent pipeline executions
-- [x] Source article ingestion and normalization across multiple languages
-- [x] Story clustering and duplicate prevention (deterministic primitives implemented; live persistence integration remains)
-- [ ] LLM-powered English synthesis with exact required section headings (structured helper exists; live story pipeline integration remains)
+- [x] Source article ingestion and normalization across RSS and the custom scraper
+- [x] Deterministic deduplication and clustering (`server/intelligence.ts`)
 - [x] Living article model with dated update boxes using dd/mm/yyyy format
-- [ ] Full story version history (storage/UI exists; meaningful live update versioning remains)
-- [x] Story pages with synthesis, update timeline, source comparison, uncertainty notes, and clickable references
+- [x] Story pages with update timeline, source comparison, and clickable references
 - [x] Run history with counts, errors, and delivery status
-- [ ] Telegram notification after successful runs with grouped story links (adapter exists; real story payload integration remains)
-- [ ] Environment configuration for Turso, LLM, Telegram, and scheduled job secrets (platform values set; Turso adapter and production validation remain)
-- [x] Automated and manual execution routes
-- [x] Vitest coverage for exact section titles, date formatting, and deduplication (run-lock and topic-operation coverage remains)
-- [x] README with local setup, Turso setup, environment variables, source configuration, Telegram setup, scheduling, and deployment steps
-- [x] Visual and functional verification of the dashboard
-- [x] Fix concurrent workspace seeding that can duplicate starter sources when overview queries run in parallel
-- [x] Implement real source fetching and normalization with source health and last-retrieval updates
-- [ ] Create a new story version for every meaningful update and render version history in the story page (demo path implemented; live meaningful-update detection remains)
-- [ ] Replace static source comparison copy with persisted compared-source data and references (rendering exists; live relationships/references remain)
-- [x] Wire runtime Turso/libSQL, Telegram, and scheduler-secret configuration with missing-config validation
-- [ ] Add .env.local, .env.dev, and .env.prod with safe placeholder values and ignore them in git (managed workspace prevents direct .env file creation)
-- [x] Add tracked environment configuration structure and placeholder documentation (managed workspace blocks direct .env.example writes)
-- [x] Use a localhost fallback when APP_BASE_URL is not configured
-- [ ] Continue remaining live ingestion, Turso, Telegram, and scheduling implementation
-- [ ] Complete coordinated MySQL-to-Turso/libSQL conversion across runtime adapter, schema bootstrap, repositories, migrations, and authentication
-- [ ] Seed and verify the personal login in Turso, then regenerate the corrected ZIP
-- [ ] Complete coordinated Turso/libSQL conversion across schema bootstrap, repositories, ingestion persistence, pipeline persistence, authentication, tests, and deployment documentation (implementation exists; real Turso verification remains)
-- [ ] Rebuild the application from a clean Turso-native foundation instead of incrementally refactoring the mixed MySQL scaffold
-- [ ] Rebuild runtime database access using Turso/libSQL only; remove MySQL/DATABASE_URL dependencies (repository migrated; legacy env/scaffold remnants remain)
-- [ ] Implement secure admin username/password authentication backed by Turso (code and hash verification implemented; Turso seed failed against placeholder endpoint)
-- [ ] Reconnect all news, story, run, scheduler, and dashboard workflows to the Turso repository layer (code rewired; end-to-end Turso verification remains)
-- [ ] Verify migrations, admin seed, tests, production build, README, and final ZIP (tests/build/README verified; admin seed blocked because configured endpoint is a placeholder)
+- [x] Telegram notification after successful runs with grouped story links
+- [x] Single-admin username/password auth, scrypt-hashed, session cookie
+- [x] Every `workspace.*` endpoint requires the admin session (was previously public — fixed)
+- [x] Rewritten as Vercel serverless functions (`api/trpc/[trpc].ts`, `api/scheduled/daily-news.ts`) instead of a long-running Express server
+- [x] Removed all Manus-platform-specific code (OAuth, SDK, heartbeat scheduler, storage proxy, debug collector, analytics) and the unused MySQL/Drizzle scaffold
+- [x] PWA manifest + icons so the app installs on desktop and phone
+- [x] Vitest coverage for section titles, date formatting, dedup, clustering, password auth, logout cookie clearing
+
+## Not yet started
+- [ ] LLM-powered English story synthesis (currently falls back to a simple mode — see README's "Story synthesis" section). Needs an LLM provider decision first (self-hosted Ollama vs. a hosted API).
+- [ ] English → Portuguese translation toggle on stories (depends on the same LLM decision above)
+- [ ] Full story version history UI polish (storage/versioning exists; the "why this changed" framing is still basic)
+- [ ] Source comparison view is still driven by `storySources` relationships set at ingestion time, not a dedicated review UI
+- [ ] Live crypto/stock price feeds, Revolut/Nordea/Coinbase integrations — never implemented, not currently planned
+- [ ] Verify an actual Turso project + Vercel deployment end-to-end (built and unit-tested locally, not yet run against live infra)

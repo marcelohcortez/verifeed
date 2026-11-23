@@ -2,7 +2,7 @@ import { createClient, type Client } from "@libsql/client";
 import { ENV } from "./_core/env";
 
 export type Role = "user" | "admin";
-export type SourceType = "rss" | "atom" | "discovery" | "official" | "specialist" | "local";
+export type SourceType = "rss" | "atom" | "discovery" | "official" | "specialist" | "local" | "scrape";
 export type SourceStatus = "healthy" | "degraded" | "offline" | "untested";
 export type StoryStatus = "developing" | "active" | "stable" | "resolved" | "uncertain";
 export type RunType = "automatic" | "manual";
@@ -62,12 +62,28 @@ export async function ensureSchema() {
 }
 
 const starterTopics = [
-  ["Bitcoin", "bitcoin", "Bitcoin markets, regulation, adoption, network, and institutional developments.", "Bitcoin, BTC, crypto regulation, ETF, mining, blockchain", "casino, meme coin", "English, Swedish", "Global", 90],
+  ["Crypto", "crypto", "Bitcoin and broader crypto markets, regulation, adoption, network, and institutional developments.", "Bitcoin, BTC, Ethereum, crypto regulation, ETF, mining, blockchain, stablecoin, DeFi", "casino, meme coin", "English, Swedish", "Global", 90],
   ["Global Markets", "global-markets", "Equities, bonds, currencies, commodities, central banks, and macroeconomics.", "markets, stocks, bonds, inflation, interest rates, central bank, commodities", "sports, entertainment", "English, Swedish", "Global", 85],
-  ["Global Security / War", "global-security-war", "Conflicts, defense, cyber-security, sanctions, terrorism, and geopolitical escalation.", "war, conflict, security, defense, sanctions, cyber attack, NATO", "video game, film", "English, Swedish", "Global", 95],
+  ["Global Security / War", "global-security-war", "Conflicts, defense, sanctions, terrorism, and geopolitical escalation.", "war, conflict, defense, sanctions, terrorism, NATO, military", "video game, film", "English, Swedish", "Global", 95],
+  ["Technology", "technology", "Enterprise IT, consumer tech, software, cloud, and hardware developments.", "technology, software, hardware, IT, cloud computing, data center, enterprise tech, gadgets", "celebrity gossip", "English", "Global", 75],
+  ["Artificial Intelligence", "artificial-intelligence", "AI models, tools, research, and industry developments.", "AI, artificial intelligence, machine learning, LLM, OpenAI, Anthropic, generative AI, neural network", "", "English", "Global", 85],
+  ["Cybersecurity", "cybersecurity", "Hacking, data breaches, vulnerabilities, and defensive security news.", "cybersecurity, hacking, data breach, malware, ransomware, vulnerability, cyber attack, CVE, exploit, phishing", "", "English", "Global", 85],
+  ["Global", "global-news", "General world news, diplomacy, and international affairs not covered by the other global topics.", "world news, diplomacy, elections, international relations, United Nations, G7", "sports, entertainment", "English", "Global", 70],
+  ["Europe", "europe", "European Union policy, economy, and politics.", "European Union, EU policy, Brussels, European Parliament, eurozone, European economy", "", "English", "Europe", 75],
+  ["Brazil", "brazil", "Brazilian politics, economy, and society.", "Brazil, Brasilia, Brazilian economy, Brazilian politics, Brazilian government", "", "English, Portuguese", "Brazil", 75],
+  ["Portugal", "portugal", "Portuguese politics, economy, and society.", "Portugal, Lisbon, Portuguese government, Portuguese economy, Portuguese politics", "", "English, Portuguese", "Portugal", 75],
   ["Sweden", "sweden", "Current issues affecting Sweden, including politics, society, economy, crime, and energy.", "Sweden, Swedish government, Stockholm, Riksdag, Swedish economy, Swedish politics", "travel deals, tourism ads", "English, Swedish", "Sweden", 90],
 ];
-const starterSources = [["Reuters World", "https://feeds.reuters.com/reuters/topNews", "rss", "Global", "English"], ["BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml", "rss", "United Kingdom", "English"], ["The Local Sweden", "https://www.thelocal.se/feeds/rss.php", "local", "Sweden", "English"], ["SVT Nyheter", "https://www.svt.se/nyheter/rss.xml", "local", "Sweden", "Swedish"], ["GDELT Discovery", "https://api.gdeltproject.org/api/v2/doc/doc", "discovery", "Global", "Multilingual"]];
+const starterSources = [
+  ["Reuters World", "https://feeds.reuters.com/reuters/topNews", "rss", "Global", "English"],
+  ["BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml", "rss", "United Kingdom", "English"],
+  ["The Local Sweden", "https://www.thelocal.se/feeds/rss.php", "local", "Sweden", "English"],
+  ["SVT Nyheter", "https://www.svt.se/nyheter/rss.xml", "local", "Sweden", "Swedish"],
+  ["GDELT Discovery", "https://api.gdeltproject.org/api/v2/doc/doc", "discovery", "Global", "Multilingual"],
+  ["The Hacker News", "https://feeds.feedburner.com/TheHackersNews", "rss", "Global", "English"],
+  ["BleepingComputer", "https://www.bleepingcomputer.com/feed/", "rss", "Global", "English"],
+  ["notrepost daily", "https://notrepost.com", "scrape", "Global", "English"],
+];
 let seedPromise: Promise<void> | null = null;
 export async function seedNewsWorkspace() {
   if (seedPromise) return seedPromise;

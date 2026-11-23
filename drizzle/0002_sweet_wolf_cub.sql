@@ -1,1 +1,0 @@
-ALTER TABLE `sources` MODIFY COLUMN `type` enum('rss','atom','discovery','official','specialist','local') NOT NULL DEFAULT 'rss';
