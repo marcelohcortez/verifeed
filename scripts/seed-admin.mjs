@@ -1,7 +1,8 @@
 import { createClient } from '@libsql/client';
 import { randomBytes, scryptSync } from 'node:crypto';
 const password = (await new Response(process.stdin).text()).trim();
-const username = process.argv[2] || 'marcelohcortez';
+const username = process.argv[2];
+if (!username) throw new Error('Usage: node scripts/seed-admin.mjs <username> (password on stdin)');
 if (!password) throw new Error('Password must be provided through stdin');
 const url = process.env.TURSO_DATABASE_URL;
 const authToken = process.env.TURSO_AUTH_TOKEN;

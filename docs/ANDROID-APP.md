@@ -17,7 +17,7 @@ Same approach as Morrow (finance app) and KeepTrack (todo app): the web app is w
 
 The Android app checks this repository's latest GitHub Release when it opens, and from Settings, About, "Check for updates". If the release is newer and has an APK, it offers the download (`client/src/lib/appUpdate.ts`, same as Morrow and KeepTrack). Only links into this repository's releases are trusted.
 
-**This needs the repository to be public.** While it is private GitHub answers 404 and the app finds no update.
+This relies on the repository being public: GitHub answers 404 for a private one and the app finds no update.
 
 To ship an update: commit your changes on `main`, then run `node scripts/release.mjs 0.2`. The phone offers it once the workflow has finished.
 
@@ -25,7 +25,7 @@ To ship an update: commit your changes on `main`, then run `node scripts/release
 
 `package.json` holds the version (currently `0.1.1`). Tags and APK names use the short form: `v0.1`, `v0.2.1`, `verifeed-0.1.apk`. The Android version code is `major*10000 + minor*100 + patch` (0.1 = 100, 0.2 = 200, 0.2.1 = 201, 1.0 = 10000), so minor and patch must stay at 99 or less. Rules live in `scripts/lib/version.mjs` and are tested.
 
-## One-time setup (not done yet)
+## One-time setup (done for this repository)
 
 1. **Deploy the site** (Vercel + Turso, see README). The APK is useless without it.
 2. **Repository variable** (GitHub: Settings, Secrets and variables, Actions, Variables):
@@ -46,11 +46,11 @@ To ship an update: commit your changes on `main`, then run `node scripts/release
 
 - **Test build (no Release):** GitHub, Actions tab, "Android release", Run workflow. Download the APK from the run's artifacts (kept 30 days).
 - **Release:** merge to `main`, then in the project root `pnpm release 0.1` (use `--dry-run` first). It checks you are on a clean, up-to-date `main`, bumps `package.json` if needed, tags `v0.1`, and pushes. The workflow type-checks, tests, builds, signs, verifies the signature and attaches `verifeed-0.1.apk` to a GitHub Release.
-- **Installing:** download the APK on the phone and open it; allow "install unknown apps" for the browser when asked. The repository is private, so downloading a Release needs you to be signed in to GitHub on the phone.
+- **Installing:** download the APK on the phone and open it; allow "install unknown apps" for the browser when asked.
 
 ## Why it is built in CI
 
-Capacitor 8 needs Java 21 and the Android SDK (platform 36). This machine has Java 17 and only platform 34, so the APK is built on GitHub's runners, as for the other two apps.
+Capacitor 8 needs Java 21 and Android SDK platform 36, which GitHub's runners provide.
 
 ## Local commands
 

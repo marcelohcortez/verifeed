@@ -14,7 +14,8 @@ type MinimalResponse = { setHeader(name: string, value: string | string[]): void
 type SessionUser = Exclude<Awaited<ReturnType<typeof getUserByOpenId>>, undefined> | null;
 export type TrpcContext = { req: MinimalRequest; res: MinimalResponse; user: SessionUser };
 
-function secret() { return new TextEncoder().encode(process.env.JWT_SECRET || "local-development-secret-change-me"); }
+// No fallback value: with the source public, a built-in secret would be a known secret.
+function secret() { const value = process.env.JWT_SECRET; if (!value) throw new Error("JWT_SECRET is not configured"); return new TextEncoder().encode(value); }
 function readCookie(req: MinimalRequest, name: string) { const value = req.headers.cookie?.split(";").map(part => part.trim()).find(part => part.startsWith(`${name}=`)); return value ? decodeURIComponent(value.slice(name.length + 1)) : null; }
 
 export async function createContext(opts: { req: MinimalRequest; res: MinimalResponse }): Promise<TrpcContext> {

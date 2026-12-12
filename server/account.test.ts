@@ -22,6 +22,7 @@ describe("account changes", () => {
   beforeAll(async () => {
     process.env.TURSO_DATABASE_URL = pathToFileURL(file).href;
     process.env.TURSO_AUTH_TOKEN = "local";
+    process.env.JWT_SECRET = "test-only-session-secret";
     await seedAdminUser("first", await hashPassword("original-password"));
   });
   afterAll(() => { try { rmSync(file, { force: true }); } catch { /* Windows may still hold it */ } });

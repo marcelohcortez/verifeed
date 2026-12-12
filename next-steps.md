@@ -1,7 +1,6 @@
 # Next steps — getting VeriFeed to run
 
-Status (2026-12-11, updated): the new layout is wired to the real API, and an Android (Capacitor) project and CI release workflow exist.
-Tested end to end locally with a throwaway SQLite file: login, a live run against the real feeds (125 articles, 0 errors), stories with footer links, topic stats. Not tested: a real Turso database, Vercel, the rendered UI in a browser, and an actual APK build.
+Status: the website is deployed and the Android APK is published under GitHub Releases. The lists below are setup notes for a fresh installation.
 
 ## You need to supply
 
@@ -38,7 +37,6 @@ The project and workflow are in place (see `docs/ANDROID-APP.md`), but **no APK 
 
 ## Still open
 
-- The branch `feature/vercel-rewrite-and-sources` is uncommitted/unpushed.
-- The local folder still needs renaming from `news-aggregator` to `verifeed` (close VS Code first, then `Rename-Item C:\Users\marcelo\_PROJECTS\news-aggregator verifeed`).
-- The design spec is kept in `docs/DESIGN_SYSTEM.md` (developer reference only, not part of the app). The `layout-v2/` prototype is not needed to run the app.
-- Parked: LLM story synthesis, English to Portuguese translation, more than one article per run. `server/_core/llm.ts` is unused until an LLM is chosen.
+- Parked: LLM story synthesis, English to Portuguese translation. `server/_core/llm.ts` is unused until an LLM is chosen.
+- Later: share a VeriFeed link with a temporary access code instead of the publisher's link (`shareUrlFor` in `client/src/verifeed/components/ShareMenu.tsx`).
+- The login has no rate limiting. Worth adding, since the site is public.
