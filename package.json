@@ -1,6 +1,6 @@
 {
   "name": "verifeed",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "license": "MIT",
   "scripts": {
@@ -11,7 +11,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "android:sync": "vite build && cap sync android",
-    "android:assets": "capacitor-assets generate --android",
+    "android:assets": "capacitor-assets generate --android --iconBackgroundColor '#FAF9F6' --iconBackgroundColorDark '#14161B' --splashBackgroundColor '#FAF9F6' --splashBackgroundColorDark '#14161B'",
     "release": "node scripts/release.mjs"
   },
   "dependencies": {

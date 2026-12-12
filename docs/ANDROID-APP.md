@@ -23,7 +23,7 @@ To ship an update: commit your changes on `main`, then run `node scripts/release
 
 ## Versioning
 
-`package.json` holds the version (currently `0.1.0`). Tags and APK names use the short form: `v0.1`, `v0.2.1`, `verifeed-0.1.apk`. The Android version code is `major*10000 + minor*100 + patch` (0.1 = 100, 0.2 = 200, 0.2.1 = 201, 1.0 = 10000), so minor and patch must stay at 99 or less. Rules live in `scripts/lib/version.mjs` and are tested.
+`package.json` holds the version (currently `0.1.1`). Tags and APK names use the short form: `v0.1`, `v0.2.1`, `verifeed-0.1.apk`. The Android version code is `major*10000 + minor*100 + patch` (0.1 = 100, 0.2 = 200, 0.2.1 = 201, 1.0 = 10000), so minor and patch must stay at 99 or less. Rules live in `scripts/lib/version.mjs` and are tested.
 
 ## One-time setup (not done yet)
 
