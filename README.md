@@ -99,6 +99,12 @@ Each run:
 4. Otherwise it becomes a story of its own, even with a single source: excerpt,
    link to the original, topic chosen by keyword match (fallback "Global").
 
+### Reading the full story
+
+Opening a story fetches the publisher's page once and keeps the article as plain
+text (`server/articleText.ts`). Subscriber-only articles and pages that refuse
+the request are not worked around: the excerpt and the link are shown instead.
+
 ### notrepost.com (scraper, not RSS)
 
 notrepost.com doesn't publish an RSS/Atom feed, so it's ingested by parsing

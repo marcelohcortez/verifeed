@@ -7,10 +7,13 @@ import { ShareMenu } from '../components/ShareMenu';
 
 interface StoryDetailScreenProps {
   story: Story | undefined;
+  // The publisher's full article as plain text, once loaded; otherwise the feed excerpt is shown.
+  fullText: string | null;
+  textState: 'loading' | 'ok' | 'paywalled' | 'unavailable';
   onBack: () => void;
 }
 
-export const StoryDetailScreen: React.FC<StoryDetailScreenProps> = ({ story, onBack }) => {
+export const StoryDetailScreen: React.FC<StoryDetailScreenProps> = ({ story, fullText, textState, onBack }) => {
   if (!story) {
     return (
       <div className="max-w-2xl mx-auto py-8 space-y-4">
@@ -37,7 +40,7 @@ export const StoryDetailScreen: React.FC<StoryDetailScreenProps> = ({ story, onB
     );
   }
 
-  const paragraphs = story.body.split('\n\n').filter(Boolean);
+  const paragraphs = (fullText ?? story.body).split('\n\n').filter(Boolean);
 
   return (
     <article className="max-w-[740px] mx-auto space-y-8">
@@ -86,6 +89,16 @@ export const StoryDetailScreen: React.FC<StoryDetailScreenProps> = ({ story, onB
           </p>
         ))}
       </section>
+
+      {textState !== 'ok' && (
+        <p role="status" className="text-sm text-[#5E5C56] dark:text-[#9CA3AF] border-l-2 border-[#E6E4DF] dark:border-[#232730] pl-3">
+          {textState === 'loading'
+            ? 'Loading the full story…'
+            : textState === 'paywalled'
+              ? `The full story is for ${story.originalSourceName} subscribers, so only the excerpt is shown.`
+              : `The full story could not be loaded from ${story.originalSourceName}, so only the excerpt is shown.`}
+        </p>
+      )}
 
       {/* Prominent Read Original CTA */}
       <div className="pt-2 flex flex-wrap items-center gap-3">

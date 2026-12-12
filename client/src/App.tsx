@@ -111,6 +111,8 @@ function Workspace() {
   const runsQ = trpc.workspace.runs.useQuery(undefined, q);
   const deploymentQ = trpc.workspace.deployment.useQuery(undefined, q);
 
+  const textQ = trpc.workspace.storyText.useQuery({ slug: storyId ?? "" }, { ...q, enabled: signedIn && activeRoute === "story-detail" && Boolean(storyId), staleTime: Infinity });
+
   const stories = useMemo(() => (storiesQ.data ?? []).map(toStory), [storiesQ.data]);
   const topics = useMemo(() => (topicsQ.data ?? []).map(toTopic), [topicsQ.data]);
   const sources = useMemo(() => (sourcesQ.data ?? []).map(toSource), [sourcesQ.data]);
@@ -242,7 +244,12 @@ function Workspace() {
           />
         )}
         {activeRoute === "story-detail" && (
-          <StoryDetailScreen story={storiesQ.isLoading ? undefined : currentStory} onBack={() => navigate("stories")} />
+          <StoryDetailScreen
+            story={storiesQ.isLoading ? undefined : currentStory}
+            fullText={textQ.data?.status === "ok" ? textQ.data.text : null}
+            textState={textQ.isLoading ? "loading" : textQ.data?.status ?? "unavailable"}
+            onBack={() => navigate("stories")}
+          />
         )}
         {activeRoute === "topics" && (
           <TopicsScreen

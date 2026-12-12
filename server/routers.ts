@@ -12,6 +12,9 @@ import {
   deleteTopic,
   getRun,
   getStoryBySlug,
+  getOriginalArticleUrl,
+  getSavedArticleText,
+  saveArticleText,
   listRuns,
   deleteSource,
   getAdminUser,
@@ -26,6 +29,7 @@ import {
   updateTopic,
 } from "./db.js";
 import { executeNewsUpdate } from "./pipeline.js";
+import { fetchArticleText } from "./articleText.js";
 
 const webUrl = z.string().url().refine(v => /^https?:\/\//i.test(v), "Use an http or https address");
 const SOURCE_TYPES = ["rss", "atom", "discovery", "official", "specialist", "local", "scrape"] as const;
@@ -131,6 +135,16 @@ export const appRouter = router({
       };
     }),
     story: adminProcedure.input(z.object({ slug: z.string() })).query(({ input }) => getStoryBySlug(input.slug)),
+    // The original article's full text. The address is looked up from the story, never taken from the client.
+    storyText: adminProcedure.input(z.object({ slug: z.string().max(200) })).query(async ({ input }) => {
+      const url = await getOriginalArticleUrl(input.slug);
+      if (!url) return { status: "unavailable" as const, text: "" };
+      const saved = await getSavedArticleText(url);
+      if (saved) return { status: "ok" as const, text: saved };
+      const result = await fetchArticleText(url);
+      if (result.status === "ok") await saveArticleText(url, result.text);
+      return result;
+    }),
     topics: adminProcedure.query(() => listTopics()),
     sources: adminProcedure.query(() => listSources()),
     createSource: adminProcedure.input(z.object({ name: z.string().min(2), url: webUrl, type: z.enum(SOURCE_TYPES), country: z.string().min(2), language: z.string().min(2) })).mutation(({ input }) => createSource(input)),

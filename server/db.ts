@@ -53,6 +53,7 @@ export async function ensureSchema() {
       `CREATE TABLE IF NOT EXISTS storyUpdates (id INTEGER PRIMARY KEY AUTOINCREMENT, storyId INTEGER NOT NULL, updateDate INTEGER NOT NULL DEFAULT (unixepoch()*1000), content TEXT NOT NULL, sourceCount INTEGER NOT NULL DEFAULT 1, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
       `CREATE TABLE IF NOT EXISTS "references" (id INTEGER PRIMARY KEY AUTOINCREMENT, storyId INTEGER NOT NULL, versionId INTEGER, sourceArticleId INTEGER, publisher TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, publishedAt INTEGER, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
       `CREATE TABLE IF NOT EXISTS digestRuns (id INTEGER PRIMARY KEY AUTOINCREMENT, slotKey TEXT NOT NULL UNIQUE, type TEXT NOT NULL DEFAULT 'manual', status TEXT NOT NULL DEFAULT 'queued', articleCount INTEGER NOT NULL DEFAULT 0, storyCount INTEGER NOT NULL DEFAULT 0, updatedStoryCount INTEGER NOT NULL DEFAULT 0, errorCount INTEGER NOT NULL DEFAULT 0, errorMessage TEXT, startedAt INTEGER, finishedAt INTEGER, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
+      `CREATE TABLE IF NOT EXISTS articleTexts (url TEXT PRIMARY KEY, text TEXT NOT NULL, fetchedAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
       `CREATE TABLE IF NOT EXISTS loginAttempts (id INTEGER PRIMARY KEY AUTOINCREMENT, bucket TEXT NOT NULL, createdAt INTEGER NOT NULL)`,
       `CREATE INDEX IF NOT EXISTS idx_stories_updated ON stories(lastUpdatedAt DESC)`, `CREATE INDEX IF NOT EXISTS idx_articles_published ON sourceArticles(publishedAt DESC)`, `CREATE INDEX IF NOT EXISTS idx_runs_created ON digestRuns(createdAt DESC)`,
     ];
@@ -182,3 +183,8 @@ export async function recordAttempt(bucket: string, windowMs: number) {
 }
 export async function removeAttempt(id: number) { const db=getDb(); if(!db) return; await db.execute({sql:"DELETE FROM loginAttempts WHERE id=?",args:[id]}); }
 export async function clearAttempts(bucket: string) { const db=getDb(); if(!db) return; await db.execute({sql:"DELETE FROM loginAttempts WHERE bucket=?",args:[bucket]}); }
+
+// ---- full article text, fetched when a story is first opened (see articleText.ts) ----
+export async function getOriginalArticleUrl(slug: string) { const db=getDb(); if(!db) return null; await ensureSchema(); const r=await db.execute({sql:"SELECT sa.canonicalUrl AS url FROM stories s JOIN storySources ss ON ss.storyId=s.id AND ss.relationship='primary' JOIN sourceArticles sa ON sa.id=ss.sourceArticleId WHERE s.slug=? LIMIT 1",args:[slug]}); const row=r.rows[0] as Row|undefined; return row ? String(row.url) : null; }
+export async function getSavedArticleText(url: string) { const db=getDb(); if(!db) return null; const r=await db.execute({sql:"SELECT text FROM articleTexts WHERE url=?",args:[url]}); const row=r.rows[0] as Row|undefined; return row ? String(row.text) : null; }
+export async function saveArticleText(url: string, text: string) { const db=getDb(); if(!db) return; await db.execute({sql:"INSERT OR REPLACE INTO articleTexts(url,text) VALUES(?,?)",args:[url,text]}); }
