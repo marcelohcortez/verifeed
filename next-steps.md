@@ -39,4 +39,5 @@ The project and workflow are in place (see `docs/ANDROID-APP.md`), but **no APK 
 
 - Parked: LLM story synthesis, English to Portuguese translation. `server/_core/llm.ts` is unused until an LLM is chosen.
 - Later: share a VeriFeed link with a temporary access code instead of the publisher's link (`shareUrlFor` in `client/src/verifeed/components/ShareMenu.tsx`).
-- The login has no rate limiting. Worth adding, since the site is public.
+- Login limit: 5 wrong passwords per hour per address (50 per hour overall). If you lock yourself out, wait an hour, or delete the rows in the `loginAttempts` table in Turso.
+- Logging out does not revoke a token that was already copied from a device; changing the password does.

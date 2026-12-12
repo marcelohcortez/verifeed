@@ -32,6 +32,7 @@ read -rsp "Password: " PW; printf '%s' "$PW" | node --env-file=.env scripts/seed
 ```
 
 Once signed in, the username and password can be changed on the **Admin** page.
+Repeated wrong passwords are blocked for an hour.
 
 ## Configuration
 

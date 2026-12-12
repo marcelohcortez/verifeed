@@ -6,6 +6,7 @@ import { TRPCError } from "@trpc/server";
 import { createSessionToken, SESSION_COOKIE } from "./_core/context.js";
 import { getUserByUsername, updateAdminCredentials } from "./db.js";
 import { hashPassword, verifyPassword } from "./passwordAuth.js";
+import { reservePasswordAttempt } from "./_core/rateLimit.js";
 import {
   createTopic,
   deleteTopic,
@@ -26,6 +27,7 @@ import {
 } from "./db.js";
 import { executeNewsUpdate } from "./pipeline.js";
 
+const webUrl = z.string().url().refine(v => /^https?:\/\//i.test(v), "Use an http or https address");
 const SOURCE_TYPES = ["rss", "atom", "discovery", "official", "specialist", "local", "scrape"] as const;
 
 const topicInput = z.object({
@@ -45,15 +47,22 @@ function withoutSecrets<T extends { passwordHash: string | null }>(user: T): Omi
   return safe;
 }
 
-const SESSION_COOKIE_BASE = { httpOnly: true, secure: true, sameSite: "none" as const, path: "/" };
+// A well-formed hash that matches no password.
+const NO_ACCOUNT_HASH = `scrypt$00000000000000000000000000000000$${"0".repeat(128)}`;
+
+const SESSION_COOKIE_BASE = { httpOnly: true, secure: true, sameSite: "lax" as const, path: "/" };
 
 export const appRouter = router({
   system: systemRouter,
   auth: router({
     me: publicProcedure.query(opts => (opts.ctx.user ? withoutSecrets(opts.ctx.user) : null)),
     login: publicProcedure.input(z.object({ username: z.string().min(1).max(100), password: z.string().min(1).max(200), includeToken: z.boolean().optional() })).mutation(async ({ input, ctx }) => {
+      const succeeded = await reservePasswordAttempt(ctx.clientAddress ?? "unknown");
       const account = await getUserByUsername(input.username);
-      if (!account?.passwordHash || account.role !== "admin" || !(await verifyPassword(input.password, account.passwordHash))) throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid username or password" });
+      // Always run the password check, so response time does not reveal whether the username exists.
+      const passwordOk = await verifyPassword(input.password, account?.passwordHash ?? NO_ACCOUNT_HASH);
+      if (!account?.passwordHash || account.role !== "admin" || !passwordOk) throw new TRPCError({ code: "UNAUTHORIZED", message: "Invalid username or password" });
+      await succeeded();
       const token = await createSessionToken(account.openId, account.passwordHash);
       ctx.res.setHeader("Set-Cookie", serialize(SESSION_COOKIE, token, { ...SESSION_COOKIE_BASE, maxAge: 30 * 24 * 60 * 60 }));
       return { success: true, user: withoutSecrets(account), token: input.includeToken ? token : undefined } as const;
@@ -72,7 +81,9 @@ export const appRouter = router({
       includeToken: z.boolean().optional(),
     }).refine(v => v.username || v.newPassword, "Nothing to change")).mutation(async ({ input, ctx }) => {
       const user = ctx.user!;
+      const succeeded = await reservePasswordAttempt(ctx.clientAddress ?? "unknown");
       if (!user.passwordHash || !(await verifyPassword(input.currentPassword, user.passwordHash))) throw new TRPCError({ code: "BAD_REQUEST", message: "Current password is incorrect" });
+      await succeeded();
       const username = input.username ?? user.username!;
       const taken = username !== user.username ? await getUserByUsername(username) : undefined;
       if (taken && taken.id !== user.id) throw new TRPCError({ code: "CONFLICT", message: "That username is already taken" });
@@ -122,8 +133,8 @@ export const appRouter = router({
     story: adminProcedure.input(z.object({ slug: z.string() })).query(({ input }) => getStoryBySlug(input.slug)),
     topics: adminProcedure.query(() => listTopics()),
     sources: adminProcedure.query(() => listSources()),
-    createSource: adminProcedure.input(z.object({ name: z.string().min(2), url: z.string().url(), type: z.enum(SOURCE_TYPES), country: z.string().min(2), language: z.string().min(2) })).mutation(({ input }) => createSource(input)),
-    updateSource: adminProcedure.input(z.object({ id: z.number().int(), patch: z.object({ name: z.string().min(2).optional(), url: z.string().url().optional(), type: z.enum(SOURCE_TYPES).optional(), country: z.string().min(2).optional(), language: z.string().min(2).optional() }) })).mutation(({ input }) => updateSource(input.id, input.patch)),
+    createSource: adminProcedure.input(z.object({ name: z.string().min(2), url: webUrl, type: z.enum(SOURCE_TYPES), country: z.string().min(2), language: z.string().min(2) })).mutation(({ input }) => createSource(input)),
+    updateSource: adminProcedure.input(z.object({ id: z.number().int(), patch: z.object({ name: z.string().min(2).optional(), url: webUrl.optional(), type: z.enum(SOURCE_TYPES).optional(), country: z.string().min(2).optional(), language: z.string().min(2).optional() }) })).mutation(({ input }) => updateSource(input.id, input.patch)),
     deleteSource: adminProcedure.input(z.object({ id: z.number().int() })).mutation(({ input }) => deleteSource(input.id)),
     runs: adminProcedure.query(() => listRuns()),
     createTopic: adminProcedure.input(topicInput).mutation(({ input }) => createTopic(input)),

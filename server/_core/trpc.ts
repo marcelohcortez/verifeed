@@ -5,6 +5,13 @@ import type { TrpcContext } from "./context.js";
 
 const t = initTRPC.context<TrpcContext>().create({
   transformer: superjson,
+  // Never send stack traces, or the text of unexpected errors (database details and the like), to clients.
+  errorFormatter({ shape, error }) {
+    const data = { ...shape.data, stack: undefined };
+    if (error.code !== "INTERNAL_SERVER_ERROR") return { ...shape, data };
+    console.error("[server error]", error.cause ?? error);
+    return { ...shape, message: "Something went wrong on the server.", data };
+  },
 });
 
 export const router = t.router;

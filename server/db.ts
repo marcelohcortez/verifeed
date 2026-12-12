@@ -53,6 +53,7 @@ export async function ensureSchema() {
       `CREATE TABLE IF NOT EXISTS storyUpdates (id INTEGER PRIMARY KEY AUTOINCREMENT, storyId INTEGER NOT NULL, updateDate INTEGER NOT NULL DEFAULT (unixepoch()*1000), content TEXT NOT NULL, sourceCount INTEGER NOT NULL DEFAULT 1, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
       `CREATE TABLE IF NOT EXISTS "references" (id INTEGER PRIMARY KEY AUTOINCREMENT, storyId INTEGER NOT NULL, versionId INTEGER, sourceArticleId INTEGER, publisher TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, publishedAt INTEGER, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
       `CREATE TABLE IF NOT EXISTS digestRuns (id INTEGER PRIMARY KEY AUTOINCREMENT, slotKey TEXT NOT NULL UNIQUE, type TEXT NOT NULL DEFAULT 'manual', status TEXT NOT NULL DEFAULT 'queued', articleCount INTEGER NOT NULL DEFAULT 0, storyCount INTEGER NOT NULL DEFAULT 0, updatedStoryCount INTEGER NOT NULL DEFAULT 0, errorCount INTEGER NOT NULL DEFAULT 0, errorMessage TEXT, startedAt INTEGER, finishedAt INTEGER, createdAt INTEGER NOT NULL DEFAULT (unixepoch()*1000))`,
+      `CREATE TABLE IF NOT EXISTS loginAttempts (id INTEGER PRIMARY KEY AUTOINCREMENT, bucket TEXT NOT NULL, createdAt INTEGER NOT NULL)`,
       `CREATE INDEX IF NOT EXISTS idx_stories_updated ON stories(lastUpdatedAt DESC)`, `CREATE INDEX IF NOT EXISTS idx_articles_published ON sourceArticles(publishedAt DESC)`, `CREATE INDEX IF NOT EXISTS idx_runs_created ON digestRuns(createdAt DESC)`,
     ];
     await db.batch(statements.map(sql => ({ sql, args: [] })), "write");
@@ -168,3 +169,16 @@ export async function listTopicsWithStats(): Promise<TopicWithStats[]> {
 }
 export async function deleteSource(id: number) { const db = getDb(); if (!db) throw new Error("Database unavailable"); await ensureSchema(); await db.execute({ sql: "DELETE FROM sources WHERE id=?", args: [id] }); return { success: true }; }
 export async function updateAdminCredentials(id: number, username: string, passwordHash: string) { const db=getDb(); if(!db) throw new Error("Database unavailable"); await db.execute({sql:"UPDATE users SET username=?,name=?,openId=?,passwordHash=?,updatedAt=unixepoch()*1000 WHERE id=?",args:[username,username,`password:${username}`,passwordHash,id]}); }
+
+// ---- password attempt counting (see _core/rateLimit.ts) ----
+export async function recordAttempt(bucket: string, windowMs: number) {
+  const db=getDb(); if(!db) throw new Error("Database unavailable"); await ensureSchema();
+  const now = Date.now();
+  await db.execute({sql:"DELETE FROM loginAttempts WHERE createdAt < ?",args:[now-windowMs]});
+  const inserted = await db.execute({sql:"INSERT INTO loginAttempts(bucket,createdAt) VALUES(?,?) RETURNING id",args:[bucket,now]});
+  const id = num((inserted.rows[0] as Row).id);
+  const r = await db.execute({sql:"SELECT COUNT(*) AS n, MIN(createdAt) AS oldest FROM loginAttempts WHERE bucket=? AND id<=?",args:[bucket,id]});
+  return { id, count: num((r.rows[0] as Row).n), oldest: num((r.rows[0] as Row).oldest) };
+}
+export async function removeAttempt(id: number) { const db=getDb(); if(!db) return; await db.execute({sql:"DELETE FROM loginAttempts WHERE id=?",args:[id]}); }
+export async function clearAttempts(bucket: string) { const db=getDb(); if(!db) return; await db.execute({sql:"DELETE FROM loginAttempts WHERE bucket=?",args:[bucket]}); }

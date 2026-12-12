@@ -49,7 +49,7 @@ describe("auth.logout", () => {
     expect(cookie).toContain(`${COOKIE_NAME}=;`);
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("Secure");
-    expect(cookie).toContain("SameSite=None");
+    expect(cookie).toContain("SameSite=Lax");
     expect(cookie).toContain("Path=/");
     expect(cookie).toContain("Max-Age=0");
   });
