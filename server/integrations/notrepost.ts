@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { getSourceFailureCount, insertSourceArticle, setSourceHealth } from "../db";
+import { getSourceFailureCount, insertSourceArticle, setSourceHealth } from "../db.js";
 
 // notrepost.com has no RSS/Atom feed (verified: /feed, /rss, /feed.xml all
 // return the site shell, not XML). It publishes a daily digest page instead,
@@ -22,7 +22,7 @@ function strip(value: string) {
 }
 
 export async function fetchNotRepostDaily(dateStr: string): Promise<RetrievedArticle[]> {
-  const response = await fetch(`https://notrepost.com/daily/${dateStr}`, { headers: { "user-agent": "SignalDesk/1.0 news-research" }, signal: AbortSignal.timeout(15000) });
+  const response = await fetch(`https://notrepost.com/daily/${dateStr}`, { headers: { "user-agent": "VeriFeed/1.0 news-research" }, signal: AbortSignal.timeout(15000) });
   if (response.status === 404) return []; // no edition published yet for this date
   if (!response.ok) throw new Error(`notrepost returned ${response.status}`);
   const html = await response.text();

@@ -1,30 +1,82 @@
-import { invokeLLM } from "./_core/llm";
-import { acquireRunLock, addDemoUpdate, createStoryWithVersion, findStoryBySlug, finishRun, getTopicIdBySlug, linkStorySource, listSources, listStorySourceArticles, markStoryUpdated } from "./db";
-import { clusterArticles, type NormalizedArticle } from "./intelligence";
-import { ingestSource } from "./integrations/rss";
-import { ingestNotRepost } from "./integrations/notrepost";
-import { sendTelegramDigest } from "./integrations/telegram";
+import { acquireRunLock, addStorySourceCount, createStoryWithVersion, finishRun, linkStorySource, listSources, listStoryOriginals, listTopicMatchers, listUnprocessedArticles } from "./db.js";
+import { pickTopic, planStories } from "./intelligence.js";
+import { ingestSource } from "./integrations/rss.js";
+import { ingestNotRepost } from "./integrations/notrepost.js";
 
-export function formatUpdateLabel(date: Date) { return `Updated in ${String(date.getDate()).padStart(2,"0")}/${String(date.getMonth()+1).padStart(2,"0")}/${date.getFullYear()}`; }
-export const SYNTHESIS_SECTIONS=["What Happened","What Is Confirmed","Different Accounts","Context","What Remains Uncertain","References"] as const;
-export type Synthesis={whatHappened:string;whatIsConfirmed:string;differentAccounts:string;context:string;whatRemainsUncertain:string;references:Array<{title:string;publisher:string;url:string}>};
-// No LLM is configured yet (BUILT_IN_FORGE_API_KEY unset) — this is the
-// deliberately simple pre-synthesis mode: instead of an editorial write-up,
-// it lays out each source's own title/excerpt verbatim so the story is still
-// genuinely readable, just not rewritten. Swap in a real LLM call here once
-// one is configured (see docs/plan.md).
-function simpleStorySynthesis(input:{title:string;sources:Array<{publisher:string;title:string;url:string;excerpt:string}>}):Synthesis{
-  const whatHappened=input.sources.map(s=>`${s.publisher}: ${s.title}${s.excerpt?` — ${s.excerpt}`:""}`).join("\n\n");
-  return{
-    whatHappened,
-    whatIsConfirmed:"Synthesis is not enabled yet — this is the raw, unedited text from each source below.",
-    differentAccounts:input.sources.length>1?"Compare the source list below for differences in framing.":"Only one source reported this so far.",
-    context:"",
-    whatRemainsUncertain:"An editorial synthesis pass (confirmed facts vs. attributed claims, context, uncertainty) is not yet configured for this deployment.",
-    references:input.sources.map(s=>({title:s.title,publisher:s.publisher,url:s.url})),
-  };
+type ArticleRow = Record<string, unknown>;
+const toDate = (value: unknown) => (value == null ? null : new Date(Number(value)));
+const asCandidate = (row: ArticleRow) => ({ row, id: Number(row.id), sourceId: Number(row.sourceId), title: String(row.title), url: String(row.canonicalUrl) });
+
+function ingestBySourceType(source: { id: number; name: string; url: string; language: string; type: string }) {
+  return source.type === "scrape" ? ingestNotRepost({ id: source.id }) : ingestSource({ id: source.id, name: source.name, url: source.url, language: source.language });
 }
-export async function synthesizeEnglishStory(input:{title:string;sources:Array<{publisher:string;title:string;url:string;excerpt:string}>}):Promise<Synthesis>{if(!process.env.BUILT_IN_FORGE_API_KEY)return simpleStorySynthesis(input); const response=await invokeLLM({messages:[{role:"system",content:"You are an evidence-first news editor. Write only in English. Never invent facts or references. Separate confirmed facts from attributed claims, show meaningful disagreements, and state uncertainty explicitly."},{role:"user",content:JSON.stringify({task:"Synthesize this story using the exact required sections.",requiredSections:SYNTHESIS_SECTIONS,story:input.title,sources:input.sources})}],response_format:{type:"json_schema",json_schema:{name:"news_synthesis",strict:true,schema:{type:"object",properties:{whatHappened:{type:"string"},whatIsConfirmed:{type:"string"},differentAccounts:{type:"string"},context:{type:"string"},whatRemainsUncertain:{type:"string"},references:{type:"array",items:{type:"object",properties:{title:{type:"string"},publisher:{type:"string"},url:{type:"string"}},required:["title","publisher","url"],additionalProperties:false}}},required:["whatHappened","whatIsConfirmed","differentAccounts","context","whatRemainsUncertain","references"],additionalProperties:false}}}}); const content=response.choices?.[0]?.message?.content; if(typeof content!=="string")throw new Error("Synthesis model returned no structured content"); return JSON.parse(content) as Synthesis;}
-function ingestBySourceType(source:{id:number;name:string;url:string;language:string;type:string}){return source.type==="scrape"?ingestNotRepost({id:source.id}):ingestSource({id:source.id,name:source.name,url:source.url,language:source.language});}
-async function materializeLiveStories(){const rows=await listStorySourceArticles();const normalized=rows.map(row=>({title:String(row.title),url:String(row.canonicalUrl),description:String(row.description??""),publisher:String(row.publisher),publishedAt:row.publishedAt?new Date(Number(row.publishedAt)):null,originalLanguage:String(row.originalLanguage)}) as NormalizedArticle);const clusters=clusterArticles(normalized);const links:Array<{topic:string;title:string;url:string;updated?:boolean}>=[];let storyCount=0,updatedStoryCount=0;for(const cluster of clusters.slice(0,20)){const primary=cluster[0];const slug=`live-${primary.title.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,80)||"story"}`;const synthesis=await synthesizeEnglishStory({title:primary.title,sources:cluster.map(s=>({publisher:s.publisher,title:s.title,url:s.url,excerpt:s.description}))});const topicId=await getTopicIdBySlug("crypto");const existing=await findStoryBySlug(slug);let storyId:number;if(existing){await markStoryUpdated(existing.id,{content:synthesis.whatHappened,summary:synthesis.whatHappened,whatHappened:synthesis.whatHappened,whatIsConfirmed:synthesis.whatIsConfirmed,differentAccounts:synthesis.differentAccounts,context:synthesis.context,whatRemainsUncertain:synthesis.whatRemainsUncertain,referencesText:synthesis.references.map(r=>`${r.publisher}: ${r.title} — ${r.url}`).join("\n"),sourceCount:cluster.length});storyId=existing.id;updatedStoryCount++;}else{storyId=await createStoryWithVersion({topicId,slug,title:primary.title,summary:synthesis.whatHappened,sourceCount:cluster.length,whatHappened:synthesis.whatHappened,whatIsConfirmed:synthesis.whatIsConfirmed,differentAccounts:synthesis.differentAccounts,context:synthesis.context,whatRemainsUncertain:synthesis.whatRemainsUncertain,referencesText:synthesis.references.map(r=>`${r.publisher}: ${r.title} — ${r.url}`).join("\n")});storyCount++;}for(let i=0;i<cluster.length;i++){const row=rows.find(r=>String(r.canonicalUrl)===cluster[i].url);if(row)await linkStorySource({storyId,sourceArticleId:Number(row.id),relationship:i===0?"primary":"corroboration",publisher:String(row.publisher),title:String(row.title),url:String(row.canonicalUrl),publishedAt:row.publishedAt?new Date(Number(row.publishedAt)):null});}links.push({topic:"Live intelligence",title:primary.title,url:`${process.env.APP_BASE_URL??"http://localhost:3000"}/stories/${slug}`,updated:!!existing});}return{storyCount,updatedStoryCount,links};}
-export async function executeNewsUpdate(type:"automatic"|"manual"){const lock=await acquireRunLock(type);if(!lock.acquired)return{status:"locked" as const,runId:lock.runId};try{let articleCount=0,errorCount=0;if(process.env.ENABLE_LIVE_INGESTION==="true"){const active=(await listSources()).filter(s=>s.active);const results=await Promise.allSettled(active.map(s=>ingestBySourceType(s)));articleCount=results.reduce((n,r)=>r.status==="fulfilled"?n+r.value.inserted:n,0);errorCount=results.filter(r=>r.status==="rejected").length;}const live=process.env.ENABLE_LIVE_INGESTION==="true"?await materializeLiveStories():{storyCount:0,updatedStoryCount:0,links:[] as Array<{topic:string;title:string;url:string;updated?:boolean}>};const updatedSlug=await addDemoUpdate();const links=[...live.links,...(updatedSlug?[{topic:"Workspace",title:"View the updated living story",url:`${process.env.APP_BASE_URL??"http://localhost:3000"}/stories/${updatedSlug}`,updated:true}]:[])];const delivery=await sendTelegramDigest({title:"Daily News Intelligence",links});await finishRun(lock.runId,{status:errorCount>0?"partial":"completed",articleCount,storyCount:live.storyCount,updatedStoryCount:live.updatedStoryCount+(updatedSlug?1:0),errorCount,deliveryStatus:delivery.sent?"sent":"not_sent"});return{status:"completed" as const,runId:lock.runId,updatedSlug,articleCount,errorCount,telegramSent:delivery.sent,liveStories:live.storyCount};}catch(error){await finishRun(lock.runId,{status:"failed",errorCount:1,deliveryStatus:"failed",errorMessage:error instanceof Error?error.message:"Update failed"});throw error;}}
+
+// Keeps one run inside the serverless time limit; anything left over is picked up by the next run.
+const MAX_ARTICLES_PER_RUN = 150;
+type Candidate = ReturnType<typeof asCandidate>;
+const publishedAt = (row: ArticleRow) => Number(row.publishedAt ?? row.retrievedAt);
+
+async function link(storyId: number, article: Candidate, relationship: "primary" | "similar") {
+  await linkStorySource({ storyId, sourceArticleId: article.id, relationship, publisher: String(article.row.publisher), title: article.title, url: article.url, publishedAt: toDate(article.row.publishedAt) });
+}
+
+// VeriFeed's core step: EVERY new article shows up in the app. Coverage of the same news from another
+// source goes into that story's footer; an article nobody else covers is still a story of its own.
+// Story = original article excerpt + link to the original + links to the similar ones. No rewriting, no LLM.
+export async function buildStories() {
+  const pending = (await listUnprocessedArticles(MAX_ARTICLES_PER_RUN)).map(asCandidate).reverse(); // oldest first
+  if (!pending.length) return { newStories: 0, addedSources: 0 };
+  const existing = (await listStoryOriginals()).map(row => ({ ...asCandidate(row), storyId: Number(row.storyId) }));
+  const plan = planStories(pending, existing);
+  const topics = await listTopicMatchers();
+
+  for (const { original, similar } of plan.create) {
+    const description = String(original.row.description ?? "").trim();
+    const text = description || original.title;
+    const topic = pickTopic(`${original.title} ${description}`, topics);
+    if (!topic) throw new Error("No topics configured");
+    const slug = `${original.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "story"}-${original.id}`;
+    const storyId = await createStoryWithVersion({
+      topicId: topic.id,
+      slug,
+      title: original.title,
+      summary: text.slice(0, 300),
+      sourceCount: 1 + similar.length,
+      whatHappened: text,
+      whatIsConfirmed: "",
+      differentAccounts: "",
+      context: "",
+      whatRemainsUncertain: "",
+      referencesText: [original, ...similar].map(a => `${String(a.row.publisher)}: ${a.title} — ${a.url}`).join("\n"),
+      publishedAt: publishedAt(original.row),
+    });
+    await link(storyId, original, "primary");
+    for (const article of similar) await link(storyId, article, "similar");
+  }
+  for (const { storyId, article } of plan.attach) {
+    await link(storyId, article, "similar");
+    await addStorySourceCount(storyId);
+  }
+  return { newStories: plan.create.length, addedSources: plan.attach.length };
+}
+
+export async function executeNewsUpdate(type: "automatic" | "manual") {
+  const lock = await acquireRunLock(type);
+  if (!lock.acquired) return { status: "locked" as const, runId: lock.runId };
+  try {
+    let articleCount = 0, errorCount = 0;
+    if (process.env.ENABLE_LIVE_INGESTION === "true") {
+      // English-only for now.
+      const active = (await listSources()).filter(s => s.active && s.language === "English");
+      const results = await Promise.allSettled(active.map(s => ingestBySourceType(s)));
+      articleCount = results.reduce((n, r) => (r.status === "fulfilled" ? n + r.value.inserted : n), 0);
+      errorCount = results.filter(r => r.status === "rejected").length;
+    }
+    const { newStories, addedSources } = await buildStories();
+    await finishRun(lock.runId, { status: errorCount > 0 ? "partial" : "completed", articleCount, storyCount: newStories, updatedStoryCount: addedSources, errorCount });
+    return { status: "completed" as const, runId: lock.runId, articleCount, errorCount, newStories, addedSources };
+  } catch (error) {
+    await finishRun(lock.runId, { status: "failed", errorCount: 1, errorMessage: error instanceof Error ? error.message : "Update failed" });
+    throw error;
+  }
+}

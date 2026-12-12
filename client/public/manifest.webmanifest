@@ -1,14 +1,17 @@
 {
-  "name": "Signal Desk",
-  "short_name": "Signal Desk",
-  "description": "A personal news intelligence dashboard.",
+  "id": "/",
+  "name": "VeriFeed",
+  "short_name": "VeriFeed",
+  "description": "Personal news verification workspace comparing original reporting against corroborating coverage across independent sources.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f7f8fb",
-  "theme_color": "#4f46e5",
+  "background_color": "#FAF9F6",
+  "theme_color": "#14161B",
   "icons": [
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+    { "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa-maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }

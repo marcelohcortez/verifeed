@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">VeriFeed</string>
+    <string name="title_activity_main">VeriFeed</string>
+    <string name="package_name">se.marcelohcortez.verifeed</string>
+    <string name="custom_url_scheme">se.marcelohcortez.verifeed</string>
+</resources>

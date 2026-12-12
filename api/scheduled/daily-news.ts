@@ -1,6 +1,6 @@
 import "dotenv/config";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { executeNewsUpdate } from "../../server/pipeline";
+import { executeNewsUpdate } from "../../server/pipeline.js";
 
 // Vercel Cron sends `Authorization: Bearer $CRON_SECRET` automatically when a
 // CRON_SECRET env var is set. We also accept the legacy `x-scheduled-job-secret`

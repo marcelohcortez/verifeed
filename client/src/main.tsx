@@ -1,4 +1,5 @@
 import { trpc } from "@/lib/trpc";
+import { apiUrl, getToken, isNative } from "@/lib/native";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { httpBatchLink } from "@trpc/client";
@@ -26,13 +27,17 @@ queryClient.getMutationCache().subscribe(event => {
 const trpcClient = trpc.createClient({
   links: [
     httpBatchLink({
-      url: "/api/trpc",
+      url: apiUrl("/api/trpc"),
       transformer: superjson,
-        headers() { return {}; },
+      headers() {
+        const token = isNative() ? getToken() : null;
+        return token ? { authorization: `Bearer ${token}` } : {};
+      },
       fetch(input, init) {
         return globalThis.fetch(input, {
           ...(init ?? {}),
-          credentials: "include",
+          // Web: session cookie. Phone app: bearer token only (cross-origin, no credentials).
+          credentials: isNative() ? "omit" : "include",
         });
       },
     }),

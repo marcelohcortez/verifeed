@@ -3,10 +3,11 @@ import express from "express";
 import { createServer } from "http";
 import net from "net";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
-import { appRouter } from "../routers";
-import { createContext } from "./context";
-import { serveStatic, setupVite } from "./vite";
-import { registerScheduledRoutes } from "../scheduled";
+import { appRouter } from "../routers.js";
+import { createContext } from "./context.js";
+import { applyCors } from "./cors.js";
+import { serveStatic, setupVite } from "./vite.js";
+import { registerScheduledRoutes } from "../scheduled.js";
 
 function isPortAvailable(port: number): Promise<boolean> {
   return new Promise(resolve => {
@@ -34,6 +35,7 @@ async function startServer() {
   app.use(express.json({ limit: "50mb" }));
   app.use(express.urlencoded({ limit: "50mb", extended: true }));
   // tRPC API
+  app.use("/api/trpc", (req, res, next) => { if (!applyCors(req, res)) next(); });
   app.use(
     "/api/trpc",
     createExpressMiddleware({

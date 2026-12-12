@@ -1,10 +1,9 @@
-# Signal Desk — News Intelligence Dashboard
+# VeriFeed
 
-A personal news intelligence dashboard that collects multilingual reporting,
-removes duplicate source articles, clusters coverage into canonical stories,
-preserves living article updates, and delivers grouped Telegram links. Works
-as an installable web app on both desktop and phone (see "Install on your
-phone/desktop" below).
+A personal news dashboard that shows every new article from its sources. When
+other sources cover the same news, they are linked in the original's footer
+instead of appearing twice. English only for now. Works as an installable web
+app on desktop and phone (see "Install on your phone/desktop" below).
 
 ## Architecture
 
@@ -19,9 +18,8 @@ does not require MySQL or any other database provider.
 | Server | tRPC, deployed as Vercel serverless functions (`api/`) |
 | Database | Turso/libSQL through `@libsql/client` |
 | Authentication | Single admin account, salted scrypt hash, signed HTTP-only session cookie |
-| News discovery | RSS/Atom sources, a GDELT discovery endpoint, and an HTML scraper for sources with no feed |
-| Story synthesis | Not enabled yet — see "Story synthesis" below |
-| Notifications | Telegram adapter |
+| News discovery | RSS/Atom sources and an HTML scraper for sources with no feed |
+| Story building | Original article + title-similarity match against the other sources (no LLM) |
 | Scheduling | Vercel Cron calling `POST /api/scheduled/daily-news` |
 
 Every `workspace.*` endpoint requires the signed-in admin session — this is a
@@ -44,6 +42,10 @@ printf '%s' 'YOUR_ADMIN_PASSWORD' | node scripts/seed-admin.mjs your-username
 The script reads the password from standard input and writes only the
 derived hash to Turso.
 
+Once signed in, change the username or password on the **Admin** page. Either
+change signs out every other device. If you forget the password, run the
+script again with your current username.
+
 ## Environment variables
 
 See `.env.example` for the full list with comments. In short:
@@ -51,8 +53,6 @@ See `.env.example` for the full list with comments. In short:
 - **Required**: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `JWT_SECRET`
 - **Required to fetch sources**: `ENABLE_LIVE_INGESTION=true` (off by default)
 - **Required for scheduling**: `SCHEDULED_JOB_SECRET` (and `CRON_SECRET` set to the same value on Vercel)
-- **Recommended**: `APP_BASE_URL`
-- **Optional**: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `GDELT_ENDPOINT`
 
 ## Local setup
 
@@ -78,7 +78,7 @@ pnpm build   # vite build + server bundle (for self-hosting outside Vercel)
    `.env.example` for Production (and set `CRON_SECRET` to the same value as
    `SCHEDULED_JOB_SECRET` — Vercel sends it automatically to cron-triggered
    requests).
-4. Deploy, then set `APP_BASE_URL` to the resulting Vercel URL and redeploy.
+4. Deploy.
 5. Run the one-time admin seed command (see above) from a trusted environment
    with the real Turso variables, against the same Turso database the
    deployment uses.
@@ -89,7 +89,9 @@ pnpm build   # vite build + server bundle (for self-hosting outside Vercel)
 
 ## Install on your phone/desktop
 
-The app has a web manifest, so it can be installed like a native app:
+**Android app (APK):** see [docs/ANDROID-APP.md](docs/ANDROID-APP.md). It is built by GitHub Actions on a version tag (`pnpm release 0.1`) and needs the deployed site plus the signing secrets described there.
+
+The app also has a web manifest, so it can be installed like a native app:
 
 - **Android/Chrome (desktop or phone)**: open the site, then "Install app" /
   "Add to Home Screen" from the browser menu.
@@ -106,14 +108,22 @@ Technology, Artificial Intelligence, Cybersecurity, Global, Europe, Brazil,
 Portugal, and Sweden. Each topic can carry keywords, exclusions, languages,
 regions, priority, and article limits — all editable from the Topics page.
 
-Sources ship with: Reuters World, BBC World, The Local Sweden, SVT Nyheter,
-GDELT Discovery, The Hacker News, BleepingComputer, and notrepost.com's daily
-digest (scraped — see below). Add more from the Sources page at any time.
+Sources ship with: BBC World, The Local Sweden, The Hacker News,
+BleepingComputer, and notrepost.com's daily digest (scraped — see below). All
+English. Add more from the Sources page at any time; only active sources whose
+language is "English" are ingested.
 
-The pipeline retrieves sources, normalizes article metadata, deduplicates by
-canonical URL hash, and clusters similar coverage into stories. New
-developments are represented by dated update boxes using the exact format
-`Updated in dd/mm/yyyy`.
+Each run:
+
+1. Fetches every active English source and stores new articles (deduplicated
+   by canonical URL hash).
+2. Takes every article that isn't in a story yet (up to 150 per run; the rest
+   are picked up by the next run), oldest first.
+3. If it repeats the news of a story from **another** source (headline word
+   overlap, `planStories` in `server/intelligence.ts`), it is added to that
+   story's footer.
+4. Otherwise it becomes a story of its own, even with a single source: excerpt,
+   link to the original, topic chosen by keyword match (fallback "Global").
 
 ### notrepost.com (scraper, not RSS)
 
@@ -123,41 +133,21 @@ allows. This is more fragile than an RSS feed — if notrepost changes its page
 structure, `server/integrations/notrepost.ts` will need updating. Its health
 status on the Sources page will show "degraded" if that happens.
 
-## Story synthesis — not enabled yet
+## Not built yet
 
-The original design for this app included an LLM editorial pass per story
-(fixed sections: What Happened / What Is Confirmed / Different Accounts /
-Context / What Remains Uncertain / References). That LLM step is **not wired
-up** in this deployment on purpose — the previous version called a
-platform-specific proxy that doesn't exist outside that platform, and hooking
-up a replacement (self-hosted Ollama, or a hosted provider) was deferred.
+- LLM story synthesis (an editorial write-up instead of the raw excerpt) —
+  needs an LLM-provider decision first: Ollama is local-only and can't power an
+  always-on Vercel deployment.
+- English → Portuguese translation toggle (same dependency).
+- Non-English sources (SVT Nyheter was retired for now; the app is English-only).
 
-Until an LLM is configured, stories fall back to a **simple mode**: each
-story simply lists its source articles' own titles and excerpts, unedited.
-See `synthesizeEnglishStory` / `simpleStorySynthesis` in `server/pipeline.ts`
-— replacing that fallback with a real `invokeLLM` call (see
-`server/_core/llm.ts`) is the integration point once a provider is chosen.
-
-### English → Portuguese translation — not built yet
-
-Also planned but not implemented: an option to translate a story's synthesis
-into Portuguese. This depends on the same LLM-provider decision as synthesis
-above, since translating also needs a model call. Once synthesis is wired up,
-this would be a `translateStory(storyId, "pt")` tRPC mutation plus a toggle
-on the Story page.
-
-## Scheduling and Telegram
+## Scheduling
 
 The scheduled endpoint is `POST /api/scheduled/daily-news`, triggered by the
 Vercel Cron job in `vercel.json`. It invokes the same locked pipeline as the
 dashboard's **Update now** button. Manual and scheduled runs share a
 database-backed lock in Turso — a second execution is rejected while one is
 already running.
-
-To enable Telegram, create a bot with BotFather, start a conversation with
-it, determine the destination chat ID, and set `TELEGRAM_BOT_TOKEN` and
-`TELEGRAM_CHAT_ID`. The adapter sends grouped links to new and updated
-stories after a successful run.
 
 ## Security and editorial constraints
 

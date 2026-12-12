@@ -1,5 +1,5 @@
 import type { Express, Request, Response } from "express";
-import { executeNewsUpdate } from "./pipeline";
+import { executeNewsUpdate } from "./pipeline.js";
 
 export function registerScheduledRoutes(app: Express) {
   app.post("/api/scheduled/daily-news", async (req: Request, res: Response) => {
